@@ -32,10 +32,10 @@ shadeSky.frustumCulled = false; shadeSky.renderOrder = .9; scene.add(shadeSky);
 const load = new THREE.TextureLoader(), aniso = min(8, gl.capabilities.getMaxAnisotropy());
 const tex = (n, color = true, repeat = true) => load.loadAsync(`./tex/${n}.webp`).then((t) => {
   t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; return t; });
-const names = ['body', 'hair', 'spray', 'fern', 'floor', 'mud', 'rock', 'log', 'stump', 'strands'], datas = ['fur', 'hair_n', 'bark', 'bark_n', 'light', 'rock_n', 'mud_n'];
+const names = ['body', 'hair', 'spray', 'fern', 'floor', 'mud', 'rock', 'log', 'stump', 'strands', 'tack', 'rider'], datas = ['fur', 'hair_n', 'bark', 'bark_n', 'light', 'rock_n', 'mud_n'];
 const [gW, gU, ...ts] = await Promise.all([new GLTFLoader().loadAsync('./woods.glb'), new GLTFLoader().loadAsync('./unicorn.glb'), ...names.map((n) => tex(n)), ...datas.map((n) => tex(n, false))]);
 const T = Object.fromEntries([...names, ...datas].map((n, i) => [n, ts[i]]));
-for (const n of ['body', 'hair', 'hair_n', 'rock', 'rock_n', 'log', 'stump', 'strands']) T[n].flipY = false;
+for (const n of ['body', 'hair', 'hair_n', 'rock', 'rock_n', 'log', 'stump', 'strands', 'tack', 'rider']) T[n].flipY = false;
 lightMap.value = T.light;
 const parts = {}; gW.scene.traverse((o) => { if (o.isMesh) { o.updateWorldMatrix(true, false); parts[o.name] = o.geometry.applyMatrix4(o.matrixWorld); } });
 
@@ -154,23 +154,23 @@ scene.updateMatrixWorld(); pieces.forEach((g) => g.traverse((o) => { o.matrixAut
 
 // ---------- the unicorn
 const uni = new THREE.Group(), body = gU.scene; uni.add(body); scene.add(uni);
-body.traverse((o) => { if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; const locks = /locks/.test(o.name), h = locks || /hair/.test(o.name);
-  o.material = new THREE.MeshStandardMaterial(locks ? { map: T.strands, vertexColors: true, roughness: .6, alphaTest: .3, alphaToCoverage: true, side: THREE.DoubleSide } : { map: h ? T.hair : T.body, roughness: h ? .62 : .95, normalMap: h ? T.hair_n : null });
+body.traverse((o) => { if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; const girl = /rider/.test(o.name), tack = girl || /tack/.test(o.name), locks = /locks/.test(o.name), h = locks || /hair/.test(o.name);
+  o.material = new THREE.MeshStandardMaterial(tack ? { map: girl ? T.rider : T.tack, roughness: girl ? .72 : .55, side: girl ? THREE.FrontSide : THREE.DoubleSide } : locks ? { map: T.strands, vertexColors: true, roughness: .6, alphaTest: .3, alphaToCoverage: true, side: THREE.DoubleSide } : { map: h ? T.hair : T.body, roughness: h ? .62 : .95, normalMap: h ? T.hair_n : null });
   o.material.shadowSide = THREE.FrontSide; o.castShadow = !locks; o.material.customProgramCacheKey = () => o.name; const m = o.material; m.onBeforeCompile = (s) => { s.uniforms.uLight = lightMap; s.uniforms.uTime = time; s.uniforms.uFur = { value: T.fur };
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vRest, vRestN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vRestN = normal;').replace('#include <project_vertex>', '#include <project_vertex>\nvW = (modelMatrix * vec4(transformed, 1.)).xyz; vW.y -= vW.z * .01;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uLight, uFur; varying vec3 vW, vRest, vRestN; vec3 fur;')
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${locks ? 'float strand = texture2D(map, vMapUv).r; diffuseColor.rgb = vColor.rgb * (.34 + 1.2 * strand); diffuseColor.a *= smoothstep(0., .03, vMapUv.y - strand * .13);' : h ? 'diffuseColor.rgb = pow(diffuseColor.rgb, vec3(1.15)) * vec3(1.12, .98, 1.02);' : `diffuseColor.rgb *= vec3(1., .93, .83);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vRest, vRestN, vNow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vRestN = normal;').replace('#include <project_vertex>', '#include <project_vertex>\nvNow = transformed; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vW.y -= vW.z * .01;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uLight, uFur; varying vec3 vW, vRest, vRestN, vNow; vec3 fur;')
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${girl ? 'diffuseColor.rgb = pow(diffuseColor.rgb, vec3(.84)) * vec3(1.02, 1.10, 1.22) + .006;' : tack ? '' : locks ? 'if (vNow.x > -.27 && vNow.z > -.40 && vNow.z < .20) discard; float strand = texture2D(map, vMapUv).r; diffuseColor.rgb = vColor.rgb * (.34 + 1.2 * strand); diffuseColor.a *= smoothstep(0., .03, vMapUv.y - strand * .13);' : h ? 'diffuseColor.rgb = pow(diffuseColor.rgb, vec3(1.15)) * vec3(1.12, .98, 1.02);' : `diffuseColor.rgb *= vec3(1., .93, .83);
         { // short coat hairs lying back and down along the resting body: seen from the side, from above, from the front
           vec3 p = vRest * 4.6, a = pow(abs(vRestN), vec3(4.)); a /= a.x + a.y + a.z; float lay = smoothstep(.75, 1.25, vRest.y); vec2 g = normalize(vec2(-.95 * lay, -.55));
           vec2 sideUv = vec2(p.z * g.y - p.y * g.x, p.z * g.x + p.y * g.y);
           fur = texture2D(uFur, sideUv).rgb * a.x + texture2D(uFur, p.xz).rgb * a.y + texture2D(uFur, p.xy).rgb * a.z;
           float patchy = texture2D(uFur, vRest.zy * .35).r; diffuseColor.rgb *= .80 + .36 * fur.r + .10 * (patchy - .5); }`}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${h ? '' : 'normal = normalize(normal + vec3(fur.g - .5, (fur.g - .5) * .4, 0.) * .55);'}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${h || tack ? '' : 'normal = normalize(normal + vec3(fur.g - .5, (fur.g - .5) * .4, 0.) * .55);'}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { float k = mix(texture2D(uLight, (vW.xz - vW.y * vec2(${(SUN.x / SUN.y).toFixed(4)}, ${(SUN.z / SUN.y).toFixed(4)})) * .05).r, 1., .30); reflectedLight.directDiffuse *= k; reflectedLight.directSpecular *= k;
           vec3 sv = (viewMatrix * vec4(${SUN.toArray().map((x) => x.toFixed(4)).join()}, 0.)).xyz; float fr = pow(1. - max(dot(normal, normalize(vViewPosition)), 0.), 3.);
-          reflectedLight.directDiffuse += vec3(1., .80, .50) * fr * (.35 + max(dot(normal, sv), 0.)) * ${locks ? 'diffuseColor.rgb * .8' : h ? '.9' : '.75'};
-          ${h ? '' : 'float soft = smoothstep(-.45, .55, dot(normal, sv)) - max(dot(normal, sv), 0.); reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1., .80, .62) * max(soft, 0.) * .55 * k;'}
+          reflectedLight.directDiffuse += vec3(1., .80, .50) * fr * (.35 + max(dot(normal, sv), 0.)) * ${girl ? 'diffuseColor.rgb * .5' : tack || locks ? 'diffuseColor.rgb * .8' : h ? '.9' : '.75'};
+          ${h || (tack && !girl) ? '' : 'float soft = smoothstep(-.45, .55, dot(normal, sv)) - max(dot(normal, sv), 0.); reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1., .80, .62) * max(soft, 0.) * .55 * k;'}
           float under = max(-(vec4(normal, 0.) * viewMatrix).y, 0.); reflectedLight.indirectDiffuse *= vec3(1.16, .93, .98); reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.10, .12, .05) * under; }`); }; });
 let blob;
 { const c = document.createElement('canvas'); c.width = c.height = 64; const x2 = c.getContext('2d'), gr = x2.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, 'rgba(8,10,4,.62)'); gr.addColorStop(.55, 'rgba(8,10,4,.30)'); gr.addColorStop(1, 'rgba(8,10,4,0)'); x2.fillStyle = gr; x2.fillRect(0, 0, 64, 64);
@@ -180,12 +180,24 @@ clip.tracks = clip.tracks.filter((k) => { const n = k.getValueSize(), v = k.valu
 mixer.clipAction(clip).play();
 
 // ---------- the jump: the gallop melts into a leap built on her resting pose, legs folded over the log and reaching for the ground
-const bones = {}, rest = {}; body.traverse((o) => { if (o.isBone && !/^(mane|tail)/.test(o.name)) { // hair keeps streaming
+const bones = {}, rest = {}; body.traverse((o) => { if (o.isBone && !/^(mane|tail|r_)/.test(o.name)) { // hair keeps streaming
   bones[o.name] = o; rest[o.name] = [o.quaternion.clone(), o.position.clone()]; } });
 // turn of each joint (radians, minus = forward) at take-off, at the top and at landing
 const LEAP = { neck1: [-.10, .22, .02], neck2: [0, .10, .04], head: [.05, -.18, .05], fhum: [-.55, -.95, -.62], frad: [-.55, -.35, -.10], fcan: [1.25, 1.75, .12], fpas: [.5, .8, 0], hfem: [.62, .35, -.62], htib: [.12, .62, .10], hcan: [-.10, -.55, .05], hpas: [.45, .55, 0] };
 const LIMBS = Object.entries(LEAP).flatMap(([n, k]) => (/^[fh][a-z]{3}$/.test(n) ? [[n + 'L', k, 0], [n + 'R', k, .07]] : [[n, k, 0]])).filter(([n]) => bones[n]);
 const qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), qC = new THREE.Quaternion(), sideways = new THREE.Vector3(1, 0, 0);
+// ---------- the rider: sits deep in the gallop, looks into the turns, folds forward over the logs, plait flying
+const seat = {}, qD = new THREE.Quaternion(), qS = new THREE.Quaternion(), eul = new THREE.Euler(); body.traverse((o) => { if (!/^r_/.test(o.name)) return; const g = new THREE.Quaternion(); for (let q = o.parent; q && q !== body; q = q.parent) g.premultiply(q.quaternion); seat[o.name.slice(2)] = { b: o, q: o.quaternion.clone(), p: o.position.clone(), g, i: g.clone().invert() }; });
+const spine0 = seat.pelvis.g.clone().invert();
+function pose(n, rx, ry = 0, rz = 0, first) { const s = seat[n]; qD.setFromEuler(eul.set(rx, ry, rz)); if (first) qD.multiply(first); s.b.quaternion.copy(s.i).multiply(qD).multiply(s.g).multiply(s.q); } // turns are in the unicorn's own directions: x + = forward
+function ride(f, t, lean) { // f: place in the stride 0-1, t: jump 0-1
+  const a = f * 2 * PI, w = t ? sst(t, 0, .2) * (1 - sst(t, .80, 1)) : 0, still = 1 - w * .8, s = Math.sin(a), c = cos(a), P0 = seat.pelvis;
+  qS.identity(); for (let q = P0.b.parent; q && q !== body; q = q.parent) qS.premultiply(q.quaternion); qS.multiply(spine0).invert(); qA.identity().slerp(qS, .55 * still); // her back evens out the rocking
+  P0.b.position.copy(P0.p); V1.set(0, (.018 - .018 * c) * still + .075 * w, .03 * w).applyQuaternion(P0.i); P0.b.position.add(V1);
+  pose('pelvis', .03 * s * still + .10 * w); pose('waist', (.05 - .05 * c) * still + .20 * w, 0, -lean * .05, qA); pose('chest', .035 * s * still + .16 * w, lean * .06, -lean * .06); pose('head', -.06 * s * still - .34 * w, lean * .26, lean * .05);
+  for (const [k, m] of [['L', 1], ['R', -1]]) { pose('thigh' + k, -.03 * s * still - .02 * w); pose('shin' + k, .04 * c * still + .10 * w); pose('foot' + k, -.03 * c * still - .10 * w); pose('arm' + k, .05 * s * still - .42 * w, 0, m * .02); pose('fore' + k, -.07 * s * still + .10 * w); }
+  for (let i = 0; i < 5; i++) pose('plait' + i, (i ? .085 : .05) * Math.sin(a - .9 * i - .6) * still + (i ? -.03 : .06) + (t ? .16 * cos(PI * t) * w : 0), -lean * .10 + .045 * Math.sin(a - 1.1 * i) * still);
+}
 function leap(t) { // t: 0 take-off, 1 landing
   const w = sst(t, 0, .20) * (1 - sst(t, .84, 1)); if (w <= 0) return;
   for (const n in bones) { bones[n].quaternion.slerp(rest[n][0], w); bones[n].position.lerp(rest[n][1], w); }
@@ -231,6 +243,7 @@ function draw(now, dt) {
   blob.position.set(x, y + .035, z); blob.rotation.y = lean * .22; blob.scale.setScalar(1 - up * .22); blob.material.opacity = 1 - up * .45;
   mixer.setTime(t0 + (((frozen === null ? now : frozen) % LOOP) + LOOP) % LOOP);
   if (air) leap(t);
+  ride(((((frozen === null ? now : frozen) % LOOP) + LOOP) % LOOP) / LOOP, t, lean);
   eyeV.set(eye[0] + x * .55, y + high * .5 + eye[1], z + eye[2]); aimV.set(aim[0] + x * .7, y + high * .85 + aim[1], z + aim[2]);
   camera.position.copy(eyeV); camera.fov = 2 * Math.atan(Math.tan(fov * PI / 360) / max(camera.aspect, 1)) * 180 / PI; camera.lookAt(aimV); camera.updateProjectionMatrix(); shadeSky.position.copy(eyeV);
   sun.target.position.set(x, y + .9, z); sun.position.copy(sun.target.position).addScaledVector(SUN, 8);
