@@ -9,23 +9,49 @@ canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;-webkit-u
 button{position:fixed;right:24px;bottom:calc(24px + env(safe-area-inset-bottom));min-width:128px;height:96px;border:0;border-radius:48px;background:#fffdf5d9;color:#33513f;font:700 20px system-ui,sans-serif;box-shadow:0 4px 18px #0004}
 #info{position:fixed;left:16px;bottom:calc(12px + env(safe-area-inset-bottom));font-size:15px;opacity:.85;text-shadow:0 1px 4px #000a;pointer-events:none}
 #hint{position:fixed;left:50%;top:calc(20px + env(safe-area-inset-top));transform:translateX(-50%);padding:12px 26px;border-radius:30px;background:#fffdf5d9;color:#33513f;font-size:22px;white-space:nowrap;transition:opacity 1s;pointer-events:none}
-#badge{right:auto;bottom:auto;left:calc(20px + env(safe-area-inset-left));top:calc(18px + env(safe-area-inset-top));min-width:0;max-width:44vw;height:60px;padding:0 24px;border-radius:30px;font-size:24px;color:#6a4796;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#name{position:fixed;inset:0;display:grid;justify-items:center;align-content:start;padding-top:max(24px,9vh);background:#1d3a2a80;z-index:2}
+#badge,#badge2{right:auto;bottom:auto;left:calc(20px + env(safe-area-inset-left));top:calc(18px + env(safe-area-inset-top));min-width:0;max-width:44vw;height:60px;padding:0 24px;border-radius:30px;font-size:24px;color:#6a4796;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#name{position:fixed;inset:var(--top,0px) 0 auto;height:var(--tall,100%);box-sizing:border-box;overflow:auto;display:grid;justify-items:center;align-content:start;padding:max(12px,min(9vh,(var(--tall,100vh) - 290px)/2)) 12px 12px;background:#1d3a2a80;z-index:2}
 #name[hidden]{display:none}
-#name div{background:#fffdf5;color:#33513f;border-radius:36px;padding:26px 34px 30px;width:min(460px,80vw);text-align:center;box-shadow:0 12px 50px #0006}
+#name div{background:#fffdf5;color:#33513f;border-radius:36px;padding:26px 34px 30px;box-sizing:border-box;width:min(528px,100%);text-align:center;box-shadow:0 12px 50px #0006}
 #name label{display:block;font-size:30px;color:#6a4796;margin-bottom:18px}
 #name input{box-sizing:border-box;width:100%;height:72px;border:3px solid #c9b2e6;border-radius:24px;font:600 30px system-ui,sans-serif;text-align:center;color:#33513f;background:#fff;outline-color:#8a63bd}
 #name button{position:static;margin-top:18px;width:100%;height:76px;background:#8a63bd;color:#fff;font-size:26px}
+#badge2{top:calc(86px + env(safe-area-inset-top))}
+[hidden]{display:none!important}
+#ask{position:fixed;left:50%;top:calc(18px + env(safe-area-inset-top));transform:translateX(-50%);max-width:52vw;padding:14px 28px;border-radius:28px;background:#fffdf5e8;color:#33513f;font-size:24px;text-align:center;box-shadow:0 6px 26px #0004;pointer-events:none}
+#ask b{display:block;font-size:30px;color:#6a4796}#ask small{display:block;margin-top:4px;font-size:18px;line-height:1.3}
+#snd{bottom:auto;right:calc(20px + env(safe-area-inset-right));top:calc(18px + env(safe-area-inset-top));min-width:64px;width:64px;height:64px;padding:0;font-size:26px}
+#ask.side{top:calc(94px + env(safe-area-inset-top));left:auto;right:calc(20px + env(safe-area-inset-right));transform:none;max-width:none;width:25vw;padding:16px 18px}
+#go.side{left:auto;right:calc(24px + env(safe-area-inset-right));transform:none}
+#tray{position:fixed;right:calc(20px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));display:flex;gap:clamp(6px,1.5vw,18px);width:min(552px,calc(100% - 40px - env(safe-area-inset-left) - env(safe-area-inset-right)))}
+#tray button{position:static;flex:1 1 0;min-width:0;height:160px;border-radius:32px;background:#fffdf5e8;touch-action:none;font-size:clamp(14px,3vw,20px);padding:6px 4px 10px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#tray img{display:block;width:100%;height:118px;object-fit:contain;pointer-events:none}
+#tray .held{z-index:3;background:#fffdf580}
+#go{left:50%;right:auto;transform:translateX(-50%);min-width:220px;background:#8a63bd;color:#fff;font-size:28px}
+#help{right:auto;left:calc(24px + env(safe-area-inset-left));padding:0 26px;max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#6a4796}
+#chips,#count{position:fixed;left:0;top:0;pointer-events:none}
+.chip{right:auto;bottom:auto;left:0;top:0;min-width:0;padding:0;width:clamp(56px,11vw,96px);height:clamp(48px,8vw,72px);border-radius:50%;pointer-events:auto;background:radial-gradient(closest-side,#10241acc 40%,#10241a00);box-shadow:none;color:#fff6d8;font-size:clamp(22px,4vw,32px);text-shadow:0 0 10px #ffd97a,0 2px 4px #000}
+.chip.on{background:radial-gradient(closest-side,#ffd34ef0 45%,#ffd34e00);color:#3b2600;text-shadow:none}
+.chip.lit{animation:lit 1s infinite alternate}.chip.no{animation:no .35s}.nudge{animation:nudge .5s}
+#count{padding:4px 20px;border-radius:24px;background:#fffdf5;color:#6a4796;font-size:34px;box-shadow:0 4px 16px #0005}
+@keyframes lit{from{filter:drop-shadow(0 0 4px #d9b3ff)}to{filter:drop-shadow(0 0 18px #e7ccff) brightness(1.7)}}
+@keyframes no{25%{margin-left:-9px}75%{margin-left:9px}}@keyframes nudge{40%{transform:translateY(-22px)}}
 </style>
 <script type="importmap">{"imports":{"three":"./three/three.module.js"}}</script></head>
-<body><canvas id="c"></canvas><div id="wait">Waking up the woods…</div><button id="view" hidden>Next view</button><button id="badge" hidden></button><form id="name" hidden autocomplete="off"><div><label for="who">What is your unicorn’s name?</label><input id="who" maxlength="14" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done"><button>Let’s ride!</button></div></form><div id="hint">Tap to jump · Slide to steer</div><div id="info"></div>
+<body><canvas id="c"></canvas><div id="wait">Waking up the woods…</div><button id="view" hidden>Next view</button><button id="badge" hidden></button><button id="badge2" hidden></button><form id="name" hidden autocomplete="off"><div><label for="who"></label><input id="who" maxlength="14" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done"><button></button></div></form>
+<div id="chips" hidden></div><div id="count" hidden></div><div id="ask" role="status" hidden></div>
+<div id="tray" hidden><button data-k="saddle"><img src="tex/icon_saddle.webp" alt="" draggable="false">Saddle</button><button data-k="bridle"><img src="tex/icon_bridle.webp" alt="" draggable="false">Bridle</button><button data-k="cloth"><img src="tex/icon_cloth.webp" alt="" draggable="false">Soft cloth</button></div>
+<button id="snd" aria-label="Sound"></button><button id="go" hidden></button><button id="help" hidden></button><div id="hint">Tap to jump · Slide to steer</div><div id="info"></div>
 <script>
-{ const $ = (i) => document.getElementById(i), card = $('name'), who = $('who'), badge = $('badge'), KEY = 'unicon1.name'; let name = '';
-  try { name = localStorage.getItem(KEY) || ''; } catch { /* private mode: the name lasts until the page closes */ }
-  const show = () => { badge.textContent = '🦄 ' + name; badge.hidden = !name; };
-  const ask = () => { who.value = name; who.placeholder = ''; card.hidden = false; };
+{ const $ = (i) => document.getElementById(i), card = $('name'), who = $('who'), kept = {}, SHOW = { name: ['badge', '🦄 '], fawn: ['badge2', '🦌 '] }; let done;
+  const get = (k) => { try { return kept[k] ?? localStorage.getItem('unicon1.' + k) ?? ''; } catch { return ''; } }; // private mode: names last until the page closes
+  const show = (k) => { const b = $(SHOW[k][0]); b.textContent = SHOW[k][1] + get(k); b.hidden = !get(k); };
+  const ask = (k, label, go) => new Promise((res) => { card.querySelector('label').textContent = label; card.querySelector('button').textContent = go; who.value = get(k); who.placeholder = ''; card.hidden = false;
+    done = (n) => { kept[k] = n; try { localStorage.setItem('unicon1.' + k, n); } catch { /* as above */ } show(k); res(n); }; });
   card.onsubmit = (e) => { e.preventDefault(); const n = who.value.trim().replace(/\s+/g, ' ');
-    if (!n) { who.value = ''; who.placeholder = 'Type a name'; who.focus(); return; }
-    name = n; try { localStorage.setItem(KEY, n); } catch { /* as above */ } who.blur(); scrollTo(0, 0); card.hidden = true; show(); };
-  badge.onclick = () => { ask(); who.focus(); }; show(); if (!name && !location.search) ask(); }
-</script><script type="module" src="./woods.js"></script></body></html>
+    if (!n) { who.value = ''; who.placeholder = 'Type a name'; who.focus(); return; } who.blur(); scrollTo(0, 0); card.hidden = true; done(n); };
+  const vv = window.visualViewport, fit = () => { card.style.setProperty('--tall', vv.height + 'px'); card.style.setProperty('--top', vv.offsetTop + 'px'); }; if (vv) { vv.onresize = vv.onscroll = fit; fit(); } // the card stays above the keyboard
+  const Q = { name: 'What is your unicorn’s name?', fawn: 'What is the fawn’s name?' };
+  for (const k in SHOW) { show(k); $(SHOW[k][0]).onclick = () => { ask(k, Q[k], 'OK'); who.focus(); }; }
+  window.names = { get, ask, ready: get('name') || location.search ? Promise.resolve() : ask('name', Q.name, 'Let’s go!') }; }
+</script><script type="module">import('./woods.js').catch((e) => { document.getElementById('wait').textContent = 'The woods could not wake up. Close this page and open it again.'; throw e; });</script></body></html>

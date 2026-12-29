@@ -4,6 +4,9 @@ import { GLTFLoader } from './three/addons/loaders/GLTFLoader.js';
 import { SUN, AIR, time, lap, lightMap, lit } from './air.js';
 import { createStream } from './stream.js';
 import { createMagic } from './magic.js';
+import { createStory } from './story.js';
+import { createFawn } from './fawn.js';
+import { createSound } from './sound.js';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d);
 const low = Q.get('q') === 'low', frozen = Q.has('t') ? +Q.get('t') : null;
@@ -32,10 +35,10 @@ shadeSky.frustumCulled = false; shadeSky.renderOrder = .9; scene.add(shadeSky);
 const load = new THREE.TextureLoader(), aniso = min(8, gl.capabilities.getMaxAnisotropy());
 const tex = (n, color = true, repeat = true) => load.loadAsync(`./tex/${n}.webp`).then((t) => {
   t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; return t; });
-const names = ['body', 'hair', 'spray', 'fern', 'floor', 'mud', 'rock', 'log', 'stump', 'strands', 'tack', 'rider'], datas = ['fur', 'hair_n', 'bark', 'bark_n', 'light', 'rock_n', 'mud_n'];
-const [gW, gU, ...ts] = await Promise.all([new GLTFLoader().loadAsync('./woods.glb'), new GLTFLoader().loadAsync('./unicorn.glb'), ...names.map((n) => tex(n)), ...datas.map((n) => tex(n, false))]);
+const names = ['body', 'hair', 'spray', 'fern', 'floor', 'mud', 'rock', 'log', 'stump', 'strands', 'tack', 'rider', 'fawn'], datas = ['fur', 'hair_n', 'bark', 'bark_n', 'light', 'rock_n', 'mud_n'];
+const [gW, gU, gF, ...ts] = await Promise.all([new GLTFLoader().loadAsync('./woods.glb'), new GLTFLoader().loadAsync('./unicorn.glb'), new GLTFLoader().loadAsync('./fawn.glb'), ...names.map((n) => tex(n)), ...datas.map((n) => tex(n, false))]);
 const T = Object.fromEntries([...names, ...datas].map((n, i) => [n, ts[i]]));
-for (const n of ['body', 'hair', 'hair_n', 'rock', 'rock_n', 'log', 'stump', 'strands', 'tack', 'rider']) T[n].flipY = false;
+for (const n of ['body', 'hair', 'hair_n', 'rock', 'rock_n', 'log', 'stump', 'strands', 'tack', 'rider', 'fawn']) T[n].flipY = false;
 lightMap.value = T.light;
 const parts = {}; gW.scene.traverse((o) => { if (o.isMesh) { o.updateWorldMatrix(true, false); parts[o.name] = o.geometry.applyMatrix4(o.matrixWorld); } });
 
@@ -156,8 +159,8 @@ scene.updateMatrixWorld(); pieces.forEach((g) => g.traverse((o) => { o.matrixAut
 const uni = new THREE.Group(), body = gU.scene; uni.add(body); scene.add(uni);
 body.traverse((o) => { if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; const girl = /rider/.test(o.name), tack = girl || /tack/.test(o.name), locks = /locks/.test(o.name), h = locks || /hair/.test(o.name);
   o.material = new THREE.MeshStandardMaterial(tack ? { map: girl ? T.rider : T.tack, roughness: girl ? .72 : .55, side: girl ? THREE.FrontSide : THREE.DoubleSide } : locks ? { map: T.strands, vertexColors: true, roughness: .6, alphaTest: .3, alphaToCoverage: true, side: THREE.DoubleSide } : { map: h ? T.hair : T.body, roughness: h ? .62 : .95, normalMap: h ? T.hair_n : null });
-  o.material.shadowSide = THREE.FrontSide; o.castShadow = !locks; o.material.customProgramCacheKey = () => o.name; const m = o.material; m.onBeforeCompile = (s) => { s.uniforms.uLight = lightMap; s.uniforms.uTime = time; s.uniforms.uFur = { value: T.fur };
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vRest, vRestN, vNow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vRestN = normal;').replace('#include <project_vertex>', '#include <project_vertex>\nvNow = transformed; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vW.y -= vW.z * .01;');
+  o.material.shadowSide = THREE.FrontSide; o.castShadow = !locks; o.material.customProgramCacheKey = () => o.name; const m = o.material; m.onBeforeCompile = (s) => { s.uniforms.uLight = lightMap; s.uniforms.uTime = time; s.uniforms.uFur = { value: T.fur }; s.uniforms.uDrop = o.userData.drop ??= { value: 0 };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uDrop; varying vec3 vW, vRest, vRestN, vNow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vRestN = normal;').replace('#include <project_vertex>', 'transformed.y += uDrop;\n#include <project_vertex>\nvNow = transformed; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vW.y -= vW.z * .01;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uLight, uFur; varying vec3 vW, vRest, vRestN, vNow; vec3 fur;')
       .replace('#include <color_fragment>', `#include <color_fragment>\n${girl ? 'diffuseColor.rgb = pow(diffuseColor.rgb, vec3(.84)) * vec3(1.02, 1.10, 1.22) + .006;' : tack ? '' : locks ? 'if (vNow.x > -.27 && vNow.z > -.40 && vNow.z < .20) discard; float strand = texture2D(map, vMapUv).r; diffuseColor.rgb = vColor.rgb * (.34 + 1.2 * strand); diffuseColor.a *= smoothstep(0., .03, vMapUv.y - strand * .13);' : h ? 'diffuseColor.rgb = pow(diffuseColor.rgb, vec3(1.15)) * vec3(1.12, .98, 1.02);' : `diffuseColor.rgb *= vec3(1., .93, .83);
         { // short coat hairs lying back and down along the resting body: seen from the side, from above, from the front
@@ -187,17 +190,22 @@ const LEAP = { neck1: [-.10, .22, .02], neck2: [0, .10, .04], head: [.05, -.18, 
 const LIMBS = Object.entries(LEAP).flatMap(([n, k]) => (/^[fh][a-z]{3}$/.test(n) ? [[n + 'L', k, 0], [n + 'R', k, .07]] : [[n, k, 0]])).filter(([n]) => bones[n]);
 const qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), qC = new THREE.Quaternion(), sideways = new THREE.Vector3(1, 0, 0);
 // ---------- the rider: sits deep in the gallop, looks into the turns, folds forward over the logs, plait flying
-const seat = {}, qD = new THREE.Quaternion(), qS = new THREE.Quaternion(), eul = new THREE.Euler(); body.traverse((o) => { if (!/^r_/.test(o.name)) return; const g = new THREE.Quaternion(); for (let q = o.parent; q && q !== body; q = q.parent) g.premultiply(q.quaternion); seat[o.name.slice(2)] = { b: o, q: o.quaternion.clone(), p: o.position.clone(), g, i: g.clone().invert() }; });
+const seat = {}, joint = {}, qD = new THREE.Quaternion(), qS = new THREE.Quaternion(), eul = new THREE.Euler(); body.traverse((o) => { if (!o.isBone) return; const g = new THREE.Quaternion(); for (let q = o.parent; q && q !== body; q = q.parent) g.premultiply(q.quaternion); (/^r_/.test(o.name) ? seat : joint)[o.name.replace(/^r_/, '')] = { b: o, q: o.quaternion.clone(), p: o.position.clone(), g, i: g.clone().invert(), at: body.worldToLocal(o.getWorldPosition(new THREE.Vector3())) }; });
 const spine0 = seat.pelvis.g.clone().invert();
 function pose(n, rx, ry = 0, rz = 0, first) { const s = seat[n]; qD.setFromEuler(eul.set(rx, ry, rz)); if (first) qD.multiply(first); s.b.quaternion.copy(s.i).multiply(qD).multiply(s.g).multiply(s.q); } // turns are in the unicorn's own directions: x + = forward
 function ride(f, t, lean) { // f: place in the stride 0-1, t: jump 0-1
-  const a = f * 2 * PI, w = t ? sst(t, 0, .2) * (1 - sst(t, .80, 1)) : 0, still = 1 - w * .8, s = Math.sin(a), c = cos(a), P0 = seat.pelvis;
+  const a = f * 2 * PI, w = t ? sst(t, 0, .2) * (1 - sst(t, .80, 1)) : 0, still = (1 - w * .8) * (1 - calm), s = Math.sin(a), c = cos(a), P0 = seat.pelvis;
   qS.identity(); for (let q = P0.b.parent; q && q !== body; q = q.parent) qS.premultiply(q.quaternion); qS.multiply(spine0).invert(); qA.identity().slerp(qS, .55 * still); // her back evens out the rocking
   P0.b.position.copy(P0.p); V1.set(0, (.018 - .018 * c) * still + .075 * w, .03 * w).applyQuaternion(P0.i); P0.b.position.add(V1);
   pose('pelvis', .03 * s * still + .10 * w); pose('waist', (.05 - .05 * c) * still + .20 * w, 0, -lean * .05, qA); pose('chest', .035 * s * still + .16 * w, lean * .06, -lean * .06); pose('head', -.06 * s * still - .34 * w, lean * .26, lean * .05);
   for (const [k, m] of [['L', 1], ['R', -1]]) { pose('thigh' + k, -.03 * s * still - .02 * w); pose('shin' + k, .04 * c * still + .10 * w); pose('foot' + k, -.03 * c * still - .10 * w); pose('arm' + k, .05 * s * still - .42 * w, 0, m * .02); pose('fore' + k, -.07 * s * still + .10 * w); }
-  for (let i = 0; i < 5; i++) pose('plait' + i, (i ? .085 : .05) * Math.sin(a - .9 * i - .6) * still + (i ? -.03 : .06) + (t ? .16 * cos(PI * t) * w : 0), -lean * .10 + .045 * Math.sin(a - 1.1 * i) * still);
+  for (let i = 0; i < 5; i++) pose('plait' + i, (i ? .085 : .05) * Math.sin(a - .9 * i - .6) * still + (i ? -.03 : .06) - calm * (i ? .16 : .85) + (t ? .16 * cos(PI * t) * w : 0), -lean * .10 + .045 * Math.sin(a - 1.1 * i) * still);
 }
+// standing still: every joint settles to her resting pose; she breathes, nods, flicks her tail and looks about
+let calm = 0; function nudge(n, rx, ry = 0, rz = 0) { const s = joint[n]; if (s) s.b.quaternion.premultiply(qD.setFromEuler(eul.set(rx, ry, rz)).premultiply(s.i).multiply(s.g)); }
+function settle(w, now) { if (w <= 0) return; for (const n in joint) { const s = joint[n]; s.b.quaternion.slerp(s.q, w); s.b.position.lerp(s.p, w); }
+  const br = sin(now * 1.7), look = sin(now * .43) * sin(now * .19 + 1), flick = max(0, sin(now * .9)) ** 6; nudge('chest', .008 * br * w); nudge('neck1', (.02 * br + .05 * sin(now * .31)) * w, .10 * look * w); nudge('head', (.03 * sin(now * .8) + .04 * br) * w, .14 * look * w);
+  for (let i = 0; i < 5; i++) nudge('tail' + i, 0, 0, (.05 * sin(now * 1.3 - i * .5) + .10 * flick * sin(now * 7 - i * .7)) * w); }
 function leap(t) { // t: 0 take-off, 1 landing
   const w = sst(t, 0, .20) * (1 - sst(t, .84, 1)); if (w <= 0) return;
   for (const n in bones) { bones[n].quaternion.slerp(rest[n][0], w); bones[n].position.lerp(rest[n][1], w); }
@@ -210,6 +218,24 @@ function leap(t) { // t: 0 take-off, 1 landing
 const magic = createMagic(THREE, { seed: 4, area: 20, quality: low ? 'low' : 'high' }), turn = new THREE.Group(); // its area must divide 60 m
 turn.rotation.y = PI; turn.add(magic.group); scene.add(turn); const spark = magic.group.children[0].material.uniforms, dots = spark.uPixelRatio; let glow = 1;
 
+// ---------- a puff of stars wherever something nice happens
+const BN = 240, bAt = new Float32Array(BN * 4).fill(-99), bGo = new Float32Array(BN * 4), bG = new THREE.BufferGeometry(), bU = { uT: { value: 0 }, uR: dots }; let bI = 0;
+bG.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BN * 3), 3)); bG.setAttribute('from', new THREE.BufferAttribute(bAt, 4)); bG.setAttribute('go', new THREE.BufferAttribute(bGo, 4));
+const stars = new THREE.Points(bG, new THREE.ShaderMaterial({ uniforms: bU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'attribute vec4 from, go; uniform float uT, uR; varying float a, h; void main(){ float t = uT - from.w, k = t / 1.3; a = t < 0. || k > 1. ? 0. : 1. - k; h = go.w; vec4 e = viewMatrix * vec4(from.xyz + go.xyz * (1. - exp(-t * 2.2)) - vec3(0., .35 * t * t, 0.), 1.); gl_Position = a > 0. ? projectionMatrix * e : vec4(2., 2., 2., 1.); gl_PointSize = uR * (60. + 70. * h) * (.4 + .6 * a) / max(1., -e.z); }',
+  fragmentShader: 'varying float a, h; void main(){ vec2 p = abs(gl_PointCoord - .5) * 2.; float s = max(0., 1. - length(p)); s = s * s * .7 + smoothstep(.16, 0., min(p.x, p.y)) * s; gl_FragColor = vec4(mix(vec3(1., .85, .5), mix(vec3(.85, .7, 1.), vec3(.6, .95, 1.), step(.66, h)), step(.33, h)), s * a); }' })); stars.frustumCulled = false; stars.renderOrder = 6; scene.add(stars);
+function burst(p, k) { for (let i = 0; i < 40 * k; i++, bI = (bI + 1) % BN) { const a = Math.random() * 6.3, u = Math.random() * 1.6 - .6, r = .5 + Math.random() * .9; bAt.set([p.x, p.y, p.z, bU.uT.value], bI * 4); bGo.set([cos(a) * r, u * r + .5, sin(a) * r, Math.random()], bI * 4); } bG.attributes.from.needsUpdate = bG.attributes.go.needsUpdate = true; }
+
+// ---------- sounds, made by Grok: hooves, stream, birds
+const sound = createSound(), hear = { gait: 0, pace: 0, air: false, stream: 0, inView: true }; let quiet = false; try { quiet = localStorage.getItem('unicon1.quiet') === '1'; } catch { /* private mode */ }
+for (const n of ['pointerup', 'touchend', 'click']) addEventListener(n, sound.unlock, true);
+const hush = (q) => { quiet = q; sound.setMuted(q); $('snd').textContent = q ? '🔇' : '🔊'; $('snd').setAttribute('aria-pressed', !q); try { localStorage.setItem('unicon1.quiet', q ? '1' : '0'); } catch { /* private mode */ } }; hush(quiet); $('snd').onclick = () => hush(!quiet);
+
+// ---------- the story
+const tack = {}; body.traverse((o) => { if (/^tack_/.test(o.name)) { tack[o.name.slice(5)] = o; o.userData.drop = { value: 0 }; } });
+const fawn = createFawn(THREE, gF.scene, T.fawn); scene.add(fawn.root);
+const story = createStory({ THREE, $, sst, clamp, mix, tack, seat, hips: seat.pelvis.at, pose, fawn, level, ground, centre, halfW: stream.halfW, scene, uni, burst, play: sound.play, names: window.names, rocks: [0, 1, 2, 3].map((k) => parts['rock' + k]), rockMat, camera, P, RISE, soon: Q.has('meet') });
+let pace = 1, gait = 0, face = 0;
+
 // ---------- cameras, steering, frame loop
 const views = [ // [eye, target, horizontal angle]
   [[1.85, 1.75, -5.0], [-.7, 1.22, 4.5], 60], [[-4.6, 1.15, 2.4], [.2, 1.12, .35], 58], [[-2.3, 1.05, 4.7], [.05, 1.2, .5], 48]];
@@ -217,50 +243,56 @@ if (Q.has('eye')) views[0] = [Q.get('eye').split(',').map(Number), Q.get('aim').
 // She always clears a log by herself with a small hop; a tap makes a big, sparkling leap.
 const HOP = [.72, .74], BIG = [1.05, .96]; // height in metres, seconds in the air
 let air = null, armed = false; const nextLog = () => min(...HURDLES.flatMap((h) => [h - z, h + P - z]).filter((v) => v > .1));
-function start(kind, big) { air = { t: 0, h: kind[0], T: kind[1], big }; armed = false; }
-function tap() { if (air) return; if (nextLog() < SPEED * BIG[1] + 2.5) armed = true; else start(BIG, true); }
+function start(kind, big) { air = { t: 0, h: kind[0], T: kind[1], big }; armed = false; if (big) { sound.play('whoosh'); sound.play('sparkle'); } }
+function tap() { if (air || pace < 1 || (story.stopAt && z > 28 && z < story.stopAt)) return; if (nextLog() < SPEED * BIG[1] + 2.5) armed = true; else start(BIG, true); }
 let view = num('view', 0), eye = views[view][0].slice(), aim = views[view][1].slice(), fov = views[view][2], x = 0, want = 0, z = num('z', 14), laps = num('lap', 0), ratio = min(devicePixelRatio, num('dpr', 1.75)), W0 = 0, H0 = 0, drag = null;
 $('view').onclick = () => { view = (view + 1) % views.length; };
-gl.domElement.addEventListener('pointerdown', (e) => { drag = [e.pointerId, e.clientX, want, e.timeStamp, 0]; gl.domElement.setPointerCapture(e.pointerId); });
+gl.domElement.addEventListener('pointerdown', (e) => { if (drag) return; drag = [e.pointerId, e.clientX, want, e.timeStamp, 0]; gl.domElement.setPointerCapture(e.pointerId); });
 gl.domElement.addEventListener('pointermove', (e) => { if (drag?.[0] !== e.pointerId) return; drag[4] = max(drag[4], abs(e.clientX - drag[1])); if (drag[4] > 12) want = clamp(drag[2] - (e.clientX - drag[1]) / innerWidth * 4 * (view === 2 ? -1 : 1), -.95, .95); });
 gl.domElement.addEventListener('pointerup', (e) => { if (drag?.[0] !== e.pointerId) return; if (drag[4] <= 12 && e.timeStamp - drag[3] < 500) tap(); drag = null; });
-gl.domElement.addEventListener('pointercancel', () => { drag = null; });
+for (const n of ['pointercancel', 'lostpointercapture']) gl.domElement.addEventListener(n, (e) => { if (drag?.[0] === e.pointerId) drag = null; });
 for (const n of ['contextmenu', 'gesturestart', 'dblclick']) addEventListener(n, (e) => e.preventDefault());
 function size() { const w = innerWidth, h = innerHeight; if (w === W0 && h === H0 && gl.getPixelRatio() === ratio) return; W0 = w; H0 = h; dots.value = ratio; gl.setPixelRatio(ratio); gl.setSize(w, h, false); camera.aspect = w / h; }
-const eyeV = new THREE.Vector3(), aimV = new THREE.Vector3(); let calls = 0, tris = 0, lean = 0, high = 0, detail = num('detail', 1);
+const eyeV = new THREE.Vector3(), aimV = new THREE.Vector3(); let narrow = 1, calls = 0, tris = 0, lean = 0, high = 0, detail = num('detail', 1);
 function draw(now, dt) {
   size(); time.value = now;
-  if (frozen === null) { z += SPEED * dt; if (z >= P + 12) { z -= P; laps++; } }
-  lap.value = stream.uLap.value = (laps % 40) * P; stream.update(now);
+  if (frozen === null) { const s = story.stopAt; pace = s === null ? min(1, pace + dt / 1.4) : z < s - 9 ? pace : z > s - .03 ? 0 : max(.05, Math.sqrt((s - z) / 9)); z += SPEED * pace * dt; if (s !== null && z > s - .03 && z < s + 1) z = s; if (z >= P + 12) { z -= P; laps++; story.newLap(); }
+    if (story.busy()) want = 0; const df = (story.face - face) * (1 - Math.exp(-dt * 2.2)); face += df; const amp = max(sst(pace, 0, .6), min(.45, abs(story.face - face) * .6)); calm = 1 - amp; gait += dt * (amp > .01 ? max(.55, Math.sqrt(pace)) : 0); }
+  lap.value = stream.uLap.value = (laps % 400) * P; stream.update(now);
   const ease = 1 - Math.exp(-dt * 3), old = x; x += (want - x) * ease; lean += ((dt ? (x - old) / dt : 0) - lean) * ease;
-  const [E, A, F] = views[view]; for (let i = 0; i < 3; i++) { eye[i] += (E[i] - eye[i]) * ease; aim[i] += (A[i] - aim[i]) * ease; } fov += (F - fov) * ease;
+  const [E, A, F] = story.cam || views[view]; for (let i = 0; i < 3; i++) { eye[i] += (E[i] - eye[i]) * ease; aim[i] += (A[i] - aim[i]) * ease; } fov += (F - fov) * ease;
   const y = pathY(z);
   if (Q.has('leap')) air = { t: num('leap', .5), h: BIG[0], T: BIG[1], big: true }, high = 4 * BIG[0] * air.t * (1 - air.t);
-  else if (air) { air.t += dt / air.T; if (air.t >= 1) air = null; }
-  if (!air && frozen === null) { const d = nextLog(), k = armed ? BIG : HOP; if (d < SPEED * k[1] / 2) start(k, armed); }
+  else if (air) { air.t += dt / air.T; if (air.t >= 1) { air = null; sound.play('land'); } }
+  if (!air && frozen === null) { const d = nextLog(), k = armed ? BIG : HOP; if (d < SPEED * max(.35, pace) * k[1] / 2) start(k, armed); }
   const t = air ? air.t : 0, up = air ? 4 * air.h * t * (1 - t) : 0; high += (up - high) * (1 - Math.exp(-dt * 8));
-  uni.position.set(x, y + up, z); uni.rotation.set(-RISE / P + (air ? (-.30 * cos(PI * t)) * sin(PI * min(1, t * 1.1 + .04)) ** .6 * air.h : 0), lean * .22, -lean * .10);
-  blob.position.set(x, y + .035, z); blob.rotation.y = lean * .22; blob.scale.setScalar(1 - up * .22); blob.material.opacity = 1 - up * .45;
-  mixer.setTime(t0 + (((frozen === null ? now : frozen) % LOOP) + LOOP) % LOOP);
+  uni.position.set(x, y + up, z); uni.rotation.set(-RISE / P + (air ? (-.30 * cos(PI * t)) * sin(PI * min(1, t * 1.1 + .04)) ** .6 * air.h : 0), lean * .22 + face, -lean * .10);
+  blob.position.set(x, y + .035, z); blob.rotation.y = lean * .22 + face; blob.scale.setScalar(1 - up * .22); blob.material.opacity = 1 - up * .45;
+  mixer.setTime(t0 + (((frozen === null ? gait : frozen) % LOOP) + LOOP) % LOOP); settle(calm, now);
   if (air) leap(t);
-  ride(((((frozen === null ? now : frozen) % LOOP) + LOOP) % LOOP) / LOOP, t, lean);
+  ride(((((frozen === null ? gait : frozen) % LOOP) + LOOP) % LOOP) / LOOP, t, lean); bU.uT.value = now; story.update(dt, now, z); story.stand(now);
   eyeV.set(eye[0] + x * .55, y + high * .5 + eye[1], z + eye[2]); aimV.set(aim[0] + x * .7, y + high * .85 + aim[1], z + aim[2]);
-  camera.position.copy(eyeV); camera.fov = 2 * Math.atan(Math.tan(fov * PI / 360) / max(camera.aspect, 1)) * 180 / PI; camera.lookAt(aimV); camera.updateProjectionMatrix(); shadeSky.position.copy(eyeV);
+  narrow += ((story.phase === 'puzzle' || story.phase === 'hops' ? .48 : 1) - narrow) * ease; // the crossing keeps all its stones in view on a tall screen
+  camera.position.copy(eyeV); camera.fov = 2 * Math.atan(Math.tan(fov * PI / 360) / clamp(camera.aspect, narrow, 1.6)) * 180 / PI; camera.lookAt(aimV); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); story.labels(); shadeSky.position.copy(eyeV);
   sun.target.position.set(x, y + .9, z); sun.position.copy(sun.target.position).addScaledVector(SUN, 8);
   const cz = camera.position.z; // whole pieces that are out of sight
-  pieces.forEach((g, k) => { const a = (k - 1) * P - cz; g.visible = a < 72 && a + P > -72 && (view === 0 && !Q.has('eye') && fov > 59 ? a + P > -8 : true); });
+  pieces.forEach((g, k) => { const a = (k - 1) * P - cz; g.visible = a < 72 && a + P > -72 && (view === 0 && !story.cam && !Q.has('eye') && fov > 59 ? a + P > -8 : true); });
   for (const [m, u, mid] of layers) { const d = max(0, abs(mid - camera.position.z) - u.half); if (u.thin) m.count = floor(u.all * detail * clamp(1.1 - d / (u.thin === 1 ? 26 : 40), .1, 1)); m.visible = d >= u.near && d < (u.thin ? 44 : u.far); }
-  glow += ((air?.big ? 2.4 : 1) - glow) * min(1, dt * 5); spark.uGlow.value = glow; spark.uSize.value = .6 + .4 * glow; V1.set(-x, y + high * .6, -z); magic.update(now, V1, SPEED);
+  glow += ((air?.big ? 2.4 : 1) - glow) * min(1, dt * 5); spark.uGlow.value = glow; spark.uSize.value = .6 + .4 * glow; V1.set(-x, y + high * .6, -z); magic.update(now, V1, SPEED * pace);
+  hear.gait = gait; hear.pace = sst(pace, 0, .6); hear.air = !!air; hear.stream = clamp(1.25 - hypot(camera.position.x - centre(z), camera.position.y - y) / 12, .15, 1); sound.update(dt, hear);
   gl.info.reset(); gl.render(scene, camera); calls = gl.info.render.calls; tris = gl.info.render.triangles;
 }
+story.auto = !location.search || Q.has('story') || Q.has('meet');
+if (story.auto && !Q.has('meet')) { z = 19.5; pace = 0; calm = 1; const go = () => { story.saddleUp(); eye = story.cam[0].slice(); aim = story.cam[1].slice(); fov = story.cam[2]; }; if (window.names.get('name')) go(); else window.names.ready.then(go); story.stopAt = 19.5; }
 gl.compile(scene, camera); draw(frozen ?? 0, 0);
-$('wait').style.opacity = 0; setTimeout(() => { $('hint').style.opacity = 0; }, 9000); $('view').hidden = false;
-window.__info = () => ({ detail, jump: air && +air.t.toFixed(2), big: !!air?.big, log: +nextLog().toFixed(1), high: +high.toFixed(2),  calls, triangles: tris, ratio, tex: gl.info.memory.textures });
+$('wait').style.opacity = 0; if (!story.auto) { setTimeout(() => { $('hint').style.opacity = 0; }, 9000); $('view').hidden = false; } else $('hint').style.opacity = 0;
+window.__story = story; window.__info = () => ({ phase: story.phase, z: +z.toFixed(2), pace: +pace.toFixed(2), detail, jump: air && +air.t.toFixed(2), big: !!air?.big, log: +nextLog().toFixed(1), high: +high.toFixed(2),  calls, triangles: tris, ratio, tex: gl.info.memory.textures });
 if (frozen === null) {
   let last = 0, clock = 0, n = 0, sum = 0, slow = 0;
   requestAnimationFrame(function tick(t) {
     requestAnimationFrame(tick); if (!last) { last = t; return; }
-    const ms = t - last; last = t; const dt = min(ms / 1000, .05); clock += dt; draw(clock, dt);
+    const ms = t - last; last = t; const dt = $('name').hidden ? min(ms / 1000, .05) : 0; // the ride waits while she types a name
+     clock += dt; draw(clock, dt);
     if (ms < 200) { sum += ms; n++; } // once a second: show the speed, and lower the sharpness a step if the device cannot keep up
     if (sum > 1000) { const f = n * 1000 / sum; $('info').textContent = `${Math.round(f)} pictures a second · sharpness ${ratio.toFixed(2)} · plants ${Math.round(detail * 100)}%`; slow = f < 57 ? slow + 1 : 0; if (slow > 1 && !Q.has('dpr')) { if (ratio > 1.25) ratio -= .25; else if (detail > .5) detail -= .25; else ratio = 1; slow = 0; } sum = n = 0; }
   });
