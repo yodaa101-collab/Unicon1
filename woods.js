@@ -6,6 +6,7 @@ import { createStream } from './stream.js';
 import { createMagic } from './magic.js';
 import { createStory } from './story.js';
 import { createFawn } from './fawn.js';
+import { clearing } from './burrows.js';
 import { createSound } from './sound.js';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d);
@@ -35,10 +36,10 @@ shadeSky.frustumCulled = false; shadeSky.renderOrder = .9; scene.add(shadeSky);
 const load = new THREE.TextureLoader(), aniso = min(8, gl.capabilities.getMaxAnisotropy());
 const tex = (n, color = true, repeat = true) => load.loadAsync(`./tex/${n}.webp`).then((t) => {
   t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; return t; });
-const names = ['body', 'hair', 'spray', 'fern', 'floor', 'mud', 'rock', 'log', 'stump', 'strands', 'tack', 'rider', 'fawn'], datas = ['fur', 'hair_n', 'bark', 'bark_n', 'light', 'rock_n', 'mud_n'];
-const [gW, gU, gF, ...ts] = await Promise.all([new GLTFLoader().loadAsync('./woods.glb'), new GLTFLoader().loadAsync('./unicorn.glb'), new GLTFLoader().loadAsync('./fawn.glb'), ...names.map((n) => tex(n)), ...datas.map((n) => tex(n, false))]);
+const names = ['body', 'hair', 'spray', 'fern', 'floor', 'mud', 'rock', 'log', 'stump', 'strands', 'tack', 'rider', 'fawn', 'rabbit'], datas = ['fur', 'hair_n', 'bark', 'bark_n', 'light', 'rock_n', 'mud_n'];
+const [gW, gU, gF, gR, ...ts] = await Promise.all([new GLTFLoader().loadAsync('./woods.glb'), new GLTFLoader().loadAsync('./unicorn.glb'), new GLTFLoader().loadAsync('./fawn.glb'), new GLTFLoader().loadAsync('./rabbit.glb'), ...names.map((n) => tex(n)), ...datas.map((n) => tex(n, false))]);
 const T = Object.fromEntries([...names, ...datas].map((n, i) => [n, ts[i]]));
-for (const n of ['body', 'hair', 'hair_n', 'rock', 'rock_n', 'log', 'stump', 'strands', 'tack', 'rider', 'fawn']) T[n].flipY = false;
+for (const n of ['body', 'hair', 'hair_n', 'rock', 'rock_n', 'log', 'stump', 'strands', 'tack', 'rider', 'fawn', 'rabbit']) T[n].flipY = false;
 lightMap.value = T.light;
 const parts = {}; gW.scene.traverse((o) => { if (o.isMesh) { o.updateWorldMatrix(true, false); parts[o.name] = o.geometry.applyMatrix4(o.matrixWorld); } });
 
@@ -104,7 +105,7 @@ function scatter(geo, mat, items, { slabs = 1, thin = 0, shade = 0, receive = fa
   for (let s = 0; s < slabs; s++) {
     const L = items.filter((p) => floor(p[2] / P * slabs) === s); if (!L.length) continue;
     const m = new THREE.InstancedMesh(geo, mat, L.length);
-    L.forEach(([x, y, z, k, yaw, tx = 0, tz = 0], i) => { m.setMatrixAt(i, M4.compose(V1.set(x, y, z), QT.setFromEuler(EU.set(tx, yaw, tz, 'YXZ')), V2.set(k, k, k))); if (shade) m.setColorAt(i, new THREE.Color().setScalar(U(1 - shade, 1 + shade))); });
+    L.forEach(([x, y, z, k, yaw, tx = 0, tz = 0], i) => { if (clearing(x, z)) k = 0; m.setMatrixAt(i, M4.compose(V1.set(x, y, z), QT.setFromEuler(EU.set(tx, yaw, tz, 'YXZ')), V2.set(k, k, k))); if (shade) m.setColorAt(i, new THREE.Color().setScalar(U(1 - shade, 1 + shade))); });
     m.computeBoundingSphere(); m.receiveShadow = receive; piece.add(m); m.userData = { thin, all: L.length, mid: (s + .5) * P / slabs, half: P / slabs / 2, near, far };
   }
 }
@@ -233,7 +234,8 @@ const hush = (q) => { quiet = q; sound.setMuted(q); $('snd').textContent = q ? '
 // ---------- the story
 const tack = {}; body.traverse((o) => { if (/^tack_/.test(o.name)) { tack[o.name.slice(5)] = o; o.userData.drop = { value: 0 }; } });
 const fawn = createFawn(THREE, gF.scene, T.fawn); scene.add(fawn.root);
-const story = createStory({ THREE, $, sst, clamp, mix, tack, seat, hips: seat.pelvis.at, pose, fawn, level, ground, centre, halfW: stream.halfW, scene, uni, burst, play: sound.play, names: window.names, rocks: [0, 1, 2, 3].map((k) => parts['rock' + k]), rockMat, camera, P, RISE, soon: Q.has('meet') });
+const rabbit = createFawn(THREE, gR.scene, T.rabbit, .72); scene.add(rabbit.root);
+const story = createStory({ THREE, $, sst, clamp, mix, tack, seat, hips: seat.pelvis.at, pose, fawn, rabbit, only: Q.get('meet'), level, ground, centre, halfW: stream.halfW, scene, uni, burst, play: sound.play, names: window.names, rocks: [0, 1, 2, 3].map((k) => parts['rock' + k]), rockMat, logMat, camera, P, RISE, soon: Q.has('meet') });
 let pace = 1, gait = 0, face = 0;
 
 // ---------- cameras, steering, frame loop
@@ -272,7 +274,7 @@ function draw(now, dt) {
   if (air) leap(t);
   ride(((((frozen === null ? gait : frozen) % LOOP) + LOOP) % LOOP) / LOOP, t, lean); bU.uT.value = now; story.update(dt, now, z); story.stand(now);
   eyeV.set(eye[0] + x * .55, y + high * .5 + eye[1], z + eye[2]); aimV.set(aim[0] + x * .7, y + high * .85 + aim[1], z + aim[2]);
-  narrow += ((story.phase === 'puzzle' || story.phase === 'hops' ? .48 : 1) - narrow) * ease; // the crossing keeps all its stones in view on a tall screen
+  narrow += ((['puzzle', 'hops', 'seek', 'try', 'back'].includes(story.phase) ? .48 : 1) - narrow) * ease; // the crossing keeps all its stones in view on a tall screen
   camera.position.copy(eyeV); camera.fov = 2 * Math.atan(Math.tan(fov * PI / 360) / clamp(camera.aspect, narrow, 1.6)) * 180 / PI; camera.lookAt(aimV); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); story.labels(); shadeSky.position.copy(eyeV);
   sun.target.position.set(x, y + .9, z); sun.position.copy(sun.target.position).addScaledVector(SUN, 8);
   const cz = camera.position.z; // whole pieces that are out of sight
