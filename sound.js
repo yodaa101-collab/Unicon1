@@ -23,6 +23,14 @@ export function createSound() {
   let appliedStream = -1;
   let appliedView = -1;
 
+  let riverGain = null;
+  let appliedRiver = -1;
+  let fallGain = null;
+  let appliedFall = -1;
+  let splashBus = null;
+  const splashAt = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  let splashSlot = 0;
+
   let lastGait = null;
   let birdTimer = 6;
   let lastSpecies = -1;
@@ -108,6 +116,14 @@ export function createSound() {
     if (!(stream > 0)) stream = 0;
     else if (stream > 1) stream = 1;
 
+    let river = +s.river;
+    if (!(river > 0)) river = 0;
+    else if (river > 1) river = 1;
+
+    let fall = +s.fall;
+    if (!(fall > 0)) fall = 0;
+    else if (fall > 1) fall = 1;
+
     const inView = s.inView !== false;
     const air = !!s.air;
 
@@ -129,6 +145,26 @@ export function createSound() {
         streamGain.gain.cancelScheduledValues(now);
         streamGain.gain.setValueAtTime(streamGain.gain.value, now);
         streamGain.gain.linearRampToValueAtTime(stream, now + 0.15);
+      } catch (e) {}
+    }
+
+    if (river > appliedRiver + 0.004 || river < appliedRiver - 0.004) {
+      appliedRiver = river;
+      const now = ctx.currentTime;
+      try {
+        riverGain.gain.cancelScheduledValues(now);
+        riverGain.gain.setValueAtTime(riverGain.gain.value, now);
+        riverGain.gain.linearRampToValueAtTime(river, now + 0.15);
+      } catch (e) {}
+    }
+
+    if (fall > appliedFall + 0.004 || fall < appliedFall - 0.004) {
+      appliedFall = fall;
+      const now = ctx.currentTime;
+      try {
+        fallGain.gain.cancelScheduledValues(now);
+        fallGain.gain.setValueAtTime(fallGain.gain.value, now);
+        fallGain.gain.linearRampToValueAtTime(fall, now + 0.15);
       } catch (e) {}
     }
 
@@ -159,6 +195,7 @@ export function createSound() {
     else if (name === 'no') playNo(t);
     else if (name === 'happy') playHappy(t);
     else if (name === 'leather') playLeather(t);
+    else if (name === 'splash') playSplash(t);
   }
 
   function serviceHooves(gait, pace, air, step) {
@@ -385,6 +422,95 @@ export function createSound() {
     } catch (e) {}
   }
 
+  // Soft hoof in shallow water. The wet hit is short; a few drops follow, and the
+  // whole thing is about 0.7 s. Calls every 0.27 s share one bus so they do not stack.
+  function playSplash(t) {
+    try {
+      const end = t + 0.78;
+      const share = splashShare(t, end);
+      raiseSplashCeil(t, share);
+      const vary = 0.9 + Math.random() * 0.2;
+      const pan = (Math.random() * 2 - 1) * 0.36;
+      const body = 0.034 + Math.random() * 0.01;
+      const fCup = (128 + Math.random() * 34) * vary;
+      thump(t, fCup, fCup * 0.42, 0.16 + Math.random() * 0.05, body * 0.82, splashBus);
+      splashSheet(t, vary, pan, body);
+      noiseBurst(t, white, 0.08, 'bandpass', (980 + Math.random() * 280) * vary, 0.65, body * 0.36, pan * 0.5, splashBus);
+      const drops = 2 + ((Math.random() * 3) | 0);
+      const ladder = [1976, 1568, 1319, 1047];
+      const first = 0.24 + Math.random() * 0.03;
+      let i = 0;
+      while (i < drops) {
+        const u = (i + 1) / (drops + 0.35);
+        const tt = t + first + u * 0.34 + (Math.random() - 0.5) * 0.02;
+        const f = ladder[i] * vary * (0.97 + Math.random() * 0.06);
+        const dropPan = pan * 0.4 + (Math.random() * 2 - 1) * 0.2;
+        const pk = body * (0.52 - i * 0.08);
+        const d = 0.1 + Math.random() * 0.04;
+        noiseBurst(tt, white, 0.04, 'bandpass', f * 0.48, 1.45, pk, dropPan, splashBus);
+        tone(tt, d, f, f * 0.6, pk * 0.42, dropPan, false, 0, splashBus, 0.006);
+        if (i === 0) tone(tt, d * 0.8, f * 1.26, f * 0.72, pk * 0.26, dropPan, false, 0, splashBus, 0.006);
+        i++;
+      }
+    } catch (e) {}
+  }
+
+  function splashSheet(t, vary, pan, body) {
+    const dur = 0.2 + Math.random() * 0.06;
+    const nodes = [];
+    try {
+      const src = ctx.createBufferSource();
+      nodes.push(src);
+      src.buffer = Math.random() < 0.75 ? pink : white;
+      const bp = ctx.createBiquadFilter();
+      nodes.push(bp);
+      bp.type = 'bandpass';
+      bp.Q.setValueAtTime(0.5 + Math.random() * 0.35, t);
+      let top = (440 + Math.random() * 360) * vary;
+      let bot = top * (0.4 + Math.random() * 0.18);
+      top = hz(top);
+      bot = hz(bot);
+      if (bot > top - 1 && bot < top + 1) bot = top * 0.5;
+      if (!(bot > 48)) bot = 48;
+      bp.frequency.setValueAtTime(top, t);
+      bp.frequency.exponentialRampToValueAtTime(bot, t + dur);
+      const g = ctx.createGain();
+      nodes.push(g);
+      shapeGain(g, t, body * 0.75, 0.012, dur);
+      src.connect(bp);
+      bp.connect(g);
+      const panner = connectPan(g, pan, splashBus, t);
+      if (panner) nodes.push(panner);
+      src.start(t, offsetFor(src.buffer, dur), dur);
+      armCleanup(t + dur + 0.08, nodes);
+    } catch (e) {
+      drop(nodes);
+    }
+  }
+
+  function splashShare(t, end) {
+    splashAt[splashSlot] = end;
+    splashSlot++;
+    if (splashSlot > 15) splashSlot = 0;
+    let n = 0;
+    let i = 0;
+    while (i < 16) {
+      if (splashAt[i] > t) n++;
+      i++;
+    }
+    if (!(n > 0)) n = 1;
+    return 1 / Math.sqrt(n);
+  }
+
+  function raiseSplashCeil(t, g) {
+    if (!splashBus) return;
+    try {
+      splashBus.gain.cancelScheduledValues(t);
+      splashBus.gain.setValueAtTime(splashBus.gain.value, t);
+      splashBus.gain.linearRampToValueAtTime(g, t + 0.04);
+    } catch (e) {}
+  }
+
   function beak(t, peak, pan, far) {
     noiseBurst(t, white, 0.025, 'highpass', far ? 1200 : 2400, 0.7, peak * 0.28, pan, envBus);
   }
@@ -557,6 +683,14 @@ export function createSound() {
     };
   }
 
+  function bedPan(node, pan, dest) {
+    try {
+      connectPan(node, pan, dest, ctx.currentTime);
+    } catch (e) {
+      try { node.connect(dest); } catch (e2) {}
+    }
+  }
+
   function armCleanup(endTime, nodes) {
     let killer = null;
     let z = null;
@@ -694,6 +828,15 @@ export function createSound() {
     mix.connect(comp);
     comp.connect(ctx.destination);
 
+    splashBus = ctx.createGain();
+    splashBus.gain.value = 1;
+    const splashLp = ctx.createBiquadFilter();
+    splashLp.type = 'lowpass';
+    splashLp.frequency.value = 4600;
+    splashLp.Q.value = 0.45;
+    splashBus.connect(splashLp);
+    splashLp.connect(mix);
+
     const rate = ctx.sampleRate || 44100;
     white = makeBuf(4, rate);
     pink = makeBuf(4, rate);
@@ -704,6 +847,9 @@ export function createSound() {
 
     const bubbles = makeBuf(12, rate);
     writeBubbles(bubbles.getChannelData(0), rate);
+
+    const sparkle = makeBuf(9, rate);
+    writeSparkle(sparkle.getChannelData(0), rate);
 
     const wander = makeBuf(16, rate);
     writeWander(wander.getChannelData(0), true);
@@ -762,6 +908,181 @@ export function createSound() {
     bubbleDepth.connect(bubbleBp.frequency);
 
     streamGain.connect(envBus);
+
+    // River: deeper band than the stream, spread wide left and right.
+    riverGain = ctx.createGain();
+    riverGain.gain.value = 0;
+
+    const riverLo = looping(brown, 2.4);
+    const riverLoHp = ctx.createBiquadFilter();
+    riverLoHp.type = 'highpass';
+    riverLoHp.frequency.value = 60;
+    riverLoHp.Q.value = 0.55;
+    const riverLoLp = ctx.createBiquadFilter();
+    riverLoLp.type = 'lowpass';
+    riverLoLp.frequency.value = 380;
+    riverLoLp.Q.value = 0.4;
+    const riverLoTrim = ctx.createGain();
+    riverLoTrim.gain.value = 0.07;
+    riverLo.connect(riverLoHp);
+    riverLoHp.connect(riverLoLp);
+    riverLoLp.connect(riverLoTrim);
+    riverLoTrim.connect(riverGain);
+
+    const riverLeft = looping(pink, 0.9);
+    const riverRight = looping(pink, 3.1);
+    const riverLeftF = ctx.createBiquadFilter();
+    riverLeftF.type = 'bandpass';
+    riverLeftF.frequency.value = 430;
+    riverLeftF.Q.value = 0.55;
+    const riverRightF = ctx.createBiquadFilter();
+    riverRightF.type = 'bandpass';
+    riverRightF.frequency.value = 560;
+    riverRightF.Q.value = 0.5;
+    const riverLeftTrim = ctx.createGain();
+    riverLeftTrim.gain.value = 0.05;
+    const riverRightTrim = ctx.createGain();
+    riverRightTrim.gain.value = 0.05;
+    riverLeft.connect(riverLeftF);
+    riverLeftF.connect(riverLeftTrim);
+    riverRight.connect(riverRightF);
+    riverRightF.connect(riverRightTrim);
+    bedPan(riverLeftTrim, -0.82, riverGain);
+    bedPan(riverRightTrim, 0.82, riverGain);
+
+    const riverDrift = looping(wander, 6.5);
+    riverDrift.playbackRate.value = 0.2;
+    const riverDepth = ctx.createGain();
+    riverDepth.gain.value = 48;
+    riverDrift.connect(riverDepth);
+    riverDepth.connect(riverLoLp.frequency);
+
+    const riverSideDrift = looping(wander, 11.5);
+    riverSideDrift.playbackRate.value = 0.27;
+    const riverSideDepthL = ctx.createGain();
+    riverSideDepthL.gain.value = 36;
+    const riverSideDepthR = ctx.createGain();
+    riverSideDepthR.gain.value = 28;
+    riverSideDrift.connect(riverSideDepthL);
+    riverSideDrift.connect(riverSideDepthR);
+    riverSideDepthL.connect(riverLeftF.frequency);
+    riverSideDepthR.connect(riverRightF.frequency);
+
+    const riverPop = looping(white, 2.5);
+    const riverPopBp = ctx.createBiquadFilter();
+    riverPopBp.type = 'bandpass';
+    riverPopBp.frequency.value = 420;
+    riverPopBp.Q.value = 2.2;
+    const riverPopGain = ctx.createGain();
+    riverPopGain.gain.value = 0;
+    const riverPopTrim = ctx.createGain();
+    riverPopTrim.gain.value = 0.26;
+    riverPop.connect(riverPopBp);
+    riverPopBp.connect(riverPopGain);
+    riverPopGain.connect(riverPopTrim);
+    riverPopTrim.connect(riverGain);
+
+    const riverPopEnv = looping(bubbles, 4.2);
+    riverPopEnv.playbackRate.value = 0.36;
+    riverPopEnv.connect(riverPopGain.gain);
+
+    riverGain.connect(envBus);
+
+    // Waterfall: a broad softened roar, plus a few quiet glints on top.
+    fallGain = ctx.createGain();
+    fallGain.gain.value = 0;
+
+    const fallRoar = looping(brown, 0.7);
+    const fallHp = ctx.createBiquadFilter();
+    fallHp.type = 'highpass';
+    fallHp.frequency.value = 80;
+    fallHp.Q.value = 0.5;
+    const fallLp = ctx.createBiquadFilter();
+    fallLp.type = 'lowpass';
+    fallLp.frequency.value = 480;
+    fallLp.Q.value = 0.35;
+    const fallLp2 = ctx.createBiquadFilter();
+    fallLp2.type = 'lowpass';
+    fallLp2.frequency.value = 900;
+    fallLp2.Q.value = 0.3;
+    const fallTrim = ctx.createGain();
+    fallTrim.gain.value = 0.062;
+    fallRoar.connect(fallHp);
+    fallHp.connect(fallLp);
+    fallLp.connect(fallLp2);
+    fallLp2.connect(fallTrim);
+    fallTrim.connect(fallGain);
+
+    const fallAirL = looping(pink, 3.5);
+    const fallAirR = looping(pink, 1.2);
+    const fallAirHpL = ctx.createBiquadFilter();
+    fallAirHpL.type = 'highpass';
+    fallAirHpL.frequency.value = 280;
+    fallAirHpL.Q.value = 0.4;
+    const fallAirLpL = ctx.createBiquadFilter();
+    fallAirLpL.type = 'lowpass';
+    fallAirLpL.frequency.value = 1400;
+    fallAirLpL.Q.value = 0.32;
+    const fallAirHpR = ctx.createBiquadFilter();
+    fallAirHpR.type = 'highpass';
+    fallAirHpR.frequency.value = 320;
+    fallAirHpR.Q.value = 0.4;
+    const fallAirLpR = ctx.createBiquadFilter();
+    fallAirLpR.type = 'lowpass';
+    fallAirLpR.frequency.value = 1250;
+    fallAirLpR.Q.value = 0.32;
+    const fallAirTrimL = ctx.createGain();
+    fallAirTrimL.gain.value = 0.026;
+    const fallAirTrimR = ctx.createGain();
+    fallAirTrimR.gain.value = 0.026;
+    fallAirL.connect(fallAirHpL);
+    fallAirHpL.connect(fallAirLpL);
+    fallAirLpL.connect(fallAirTrimL);
+    fallAirR.connect(fallAirHpR);
+    fallAirHpR.connect(fallAirLpR);
+    fallAirLpR.connect(fallAirTrimR);
+    bedPan(fallAirTrimL, -0.5, fallGain);
+    bedPan(fallAirTrimR, 0.5, fallGain);
+
+    const fallDrift = looping(wander, 13.2);
+    fallDrift.playbackRate.value = 0.15;
+    const fallDepth = ctx.createGain();
+    fallDepth.gain.value = 55;
+    fallDrift.connect(fallDepth);
+    fallDepth.connect(fallLp.frequency);
+
+    const fallBreath = looping(gust, 5.5);
+    fallBreath.playbackRate.value = 0.28;
+    const fallBreathDepth = ctx.createGain();
+    fallBreathDepth.gain.value = 0.01;
+    fallBreath.connect(fallBreathDepth);
+    fallBreathDepth.connect(fallTrim.gain);
+
+    const fallGlint = looping(pink, 1.6);
+    const fallGlintBp = ctx.createBiquadFilter();
+    fallGlintBp.type = 'bandpass';
+    fallGlintBp.frequency.value = 2500;
+    fallGlintBp.Q.value = 3.2;
+    const fallGlintGain = ctx.createGain();
+    fallGlintGain.gain.value = 0;
+    const fallGlintTrim = ctx.createGain();
+    fallGlintTrim.gain.value = 0.42;
+    fallGlint.connect(fallGlintBp);
+    fallGlintBp.connect(fallGlintGain);
+    fallGlintGain.connect(fallGlintTrim);
+    fallGlintTrim.connect(fallGain);
+
+    const fallGlintEnv = looping(sparkle, 0.3);
+    fallGlintEnv.connect(fallGlintGain.gain);
+
+    const fallGlintDrift = looping(wander, 9.4);
+    fallGlintDrift.playbackRate.value = 0.4;
+    const fallGlintDepth = ctx.createGain();
+    fallGlintDepth.gain.value = 160;
+    fallGlintDrift.connect(fallGlintDepth);
+    fallGlintDepth.connect(fallGlintBp.frequency);
+
+    fallGain.connect(envBus);
 
     // Very quiet wind in leaves.
     const windSrc = looping(brown, 0.4);
@@ -890,6 +1211,35 @@ export function createSound() {
         k++;
       }
       const gap = (0.16 + Math.random() * 0.42) * sampleRate;
+      at += blip + Math.floor(gap);
+    }
+  }
+
+  // Positive bumps only, used as a gain envelope. Both ends stay at 0 so the loop is quiet.
+  function writeSparkle(d, sampleRate) {
+    let i = 0;
+    while (i < d.length) {
+      d[i] = 0;
+      i++;
+    }
+    let at = Math.floor(sampleRate * 0.2);
+    const end = d.length - Math.floor(sampleRate * 0.2);
+    while (at < end) {
+      const blip = Math.floor((0.006 + Math.random() * 0.012) * sampleRate);
+      const amp = 0.02 + Math.random() * 0.03;
+      let k = 0;
+      while (k < blip && at + k < d.length) {
+        const u = k / blip;
+        let e;
+        if (u < 0.2) e = u / 0.2;
+        else {
+          const tail = (u - 0.2) / 0.8;
+          e = 1 - tail;
+        }
+        d[at + k] = amp * e * e;
+        k++;
+      }
+      const gap = (0.28 + Math.random() * 0.55) * sampleRate;
       at += blip + Math.floor(gap);
     }
   }

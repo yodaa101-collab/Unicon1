@@ -80,14 +80,15 @@ export function createStory(c) { // c: what woods.js shares
   const rideOn = () => { met++; rode = 0; due = AGAIN; st.cam = null; st.face = 0; st.stopAt = null; $('view').hidden = false; next = next === 'fawn' ? 'rabbit' : 'fawn'; go('ride'); };
   const home = createHome({ ...c, st, say, safe, go, z: () => zNow, done: rideOn }); st.home = home;
 
+  st.pending = () => st.auto && met < VISITS && rode > due - 3;
   // ---------- every frame
-  st.update = (dt, now, z) => {
+  st.update = (dt, now, z, woods) => {
     t += dt; zNow = z; const copy = z > ROWZ + 14 ? 1 : 0; place.position.set(0, copy * c.RISE, copy * c.P);
     for (let i = drops.length; i--;) { const d = drops[i]; d[1] = min(1, d[1] + dt / .6); const k = d[1]; d[0].value = .5 * (1 - k) ** 2 * abs(cos(k * PI * 1.5)); if (k >= 1) drops.splice(i, 1); }
     if (st.phase === 'mount') { st.off = 1 - clamp(t / 1.9, 0, 1); if (t < 1.7 && Math.random() < dt * 9) burst(V.set(uni.position.x + st.off * .9, uni.position.y + 1.2 + (1 - st.off), uni.position.z + .3), .35);
       if (st.off < .06 && !tack.reins.visible) { tack.stir.visible = tack.reins.visible = true; tack.stirhang.visible = false; }
       if (t > 2.6) { st.cam = null; st.stopAt = null; $('view').hidden = false; $('hint').style.opacity = 1; setTimeout(() => { $('hint').style.opacity = 0; }, 8000); go('ride'); } }
-    else if (st.phase === 'ride') { rode += dt; if (st.auto && met < VISITS && rode > due && z > 13 && z < 22) { $('hint').style.opacity = 0; $('view').hidden = true; if (next === 'rabbit') { st.stopAt = home.STOP; home.start(); } else { fpos.copy(LOST); fwant = 1.35; st.stopAt = STOP; go('meet'); } } }
+    else if (st.phase === 'ride') { rode += dt; if (woods && st.auto && met < VISITS && rode > due && z > 13 && z < 22) { $('hint').style.opacity = 0; $('view').hidden = true; if (next === 'rabbit') { st.stopAt = home.STOP; home.start(); } else { fpos.copy(LOST); fwant = 1.35; st.stopAt = STOP; go('meet'); } } }
     else if (st.phase === 'meet') { if (z > STOP - 12) st.cam = [[-4.4, 1.25, -1.5], [-8.8, .42, -2.2], 40]; if (z >= STOP - .05) { st.face = -1.45; if (!st.told) { st.told = 1; t = 0; say(names.get('fawn') ? `${safe(names.get('fawn'))} is stuck again!` : 'A baby deer is stuck across the stream!'); } if (t > 2.4) { st.told = 0; begin(); } } }
     else if (st.phase === 'puzzle') { wait += dt; if ($('help').hidden && !lit && (wait > 60 || (wrong > 1 && wait > 0))) { $('help').textContent = `✨ Ask ${names.get('name')}`; $('help').hidden = false; } }
     else if (st.phase === 'hops') { if (hopping(dt)) { $('count').hidden = true; if (right) { $('chips').hidden = true; for (let i = 0; i < 5; i++) burst(V.set(SAFE.x + (i - 2) * .3, SAFE.y + .6, SAFE.z), 1); fwant = .95; say(`${rid.start} became ${rid.goal}. You did it!`); play('happy'); st.cam = [[-6.7, 1.45, -5.2], [-1.6, .95, -.5], 52]; go('thanks'); } else { wrong++; fwant = 1.35; picks = []; go('puzzle'); paint(); say(task()); } } }

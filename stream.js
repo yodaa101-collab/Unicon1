@@ -1,3 +1,4 @@
+import { bend, trail, BEND } from './air.js';
 // Procedural forest stream. No textures, no per-frame allocation.
 export function createStream(THREE, opts) {
 	opts = opts || {};
@@ -512,8 +513,8 @@ function baseUniforms(THREE, uTime, uSun, extra) {
 
 function shaderMat(THREE, spec) {
 	return new THREE.ShaderMaterial({
-		uniforms: spec.uniforms,
-		vertexShader: spec.vertexShader,
+		uniforms: Object.assign(spec.uniforms, { uBend: bend, uTrail: trail }),
+		vertexShader: BEND + '\n' + spec.vertexShader,
 		fragmentShader: spec.fragmentShader,
 		defines: spec.defines || {},
 		fog: true,
@@ -809,7 +810,7 @@ const BED_VERT = [
 	'	vWorld = world.xyz;',
 	'	vGeoN = normalize(mat3(modelMatrix) * normal);',
 	'	vAcross = uv.x;',
-	'	vec4 mvPosition = viewMatrix * world;',
+	'	vec4 mvPosition = viewMatrix * vec4(curved(world.xyz), 1.);',
 	'	gl_Position = projectionMatrix * mvPosition;',
 	'	#include <fog_vertex>',
 	'}'
@@ -898,7 +899,7 @@ const ROCK_VERT = [
 	'	#else',
 	'		vTint = vec3(1.0);',
 	'	#endif',
-	'	vec4 mvPosition = viewMatrix * world;',
+	'	vec4 mvPosition = viewMatrix * vec4(curved(world.xyz), 1.);',
 	'	gl_Position = projectionMatrix * mvPosition;',
 	'	#include <fog_vertex>',
 	'}'
@@ -987,7 +988,7 @@ const WATER_VERT = [
 	'	vFlow = aFlow;',
 	'	vAcross = uv.x;',
 	'	vFall = aFall;',
-	'	vec4 mvPosition = viewMatrix * world;',
+	'	vec4 mvPosition = viewMatrix * vec4(curved(world.xyz), 1.);',
 	'	gl_Position = projectionMatrix * mvPosition;',
 	'	#include <fog_vertex>',
 	'}'

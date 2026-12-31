@@ -1,7 +1,8 @@
 // Live woods test. The world is one 60 m piece of forest shown three times; the unicorn runs along +Z and wraps round unseen.
 import * as THREE from 'three';
 import { GLTFLoader } from './three/addons/loaders/GLTFLoader.js';
-import { SUN, AIR, time, lap, lightMap, lit } from './air.js';
+import { createValley, edges, widths, fall, waterY, bankDistance } from './valley.js';
+import { bend, trail, hills, BEND, SUN, AIR, time, lap, lightMap, lit } from './air.js';
 import { createStream } from './stream.js';
 import { createMagic } from './magic.js';
 import { createStory } from './story.js';
@@ -27,9 +28,9 @@ const sun = new THREE.DirectionalLight(0xffd59a, 5.2); scene.add(sun, sun.target
 sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0006; sun.shadow.normalBias = .07; sun.shadow.radius = 4;
 Object.assign(sun.shadow.camera, { left: -3.2, right: 3.2, top: 3.2, bottom: -3.2, near: 1, far: 16 });
 scene.add(new THREE.HemisphereLight(0xb9dccb, 0x55632f, 2.0));
-const shadeSky = new THREE.Mesh(new THREE.SphereGeometry(110, 32, 20), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, toneMapped: true,
+const shadeSky = new THREE.Mesh(new THREE.SphereGeometry(110, 32, 20), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, toneMapped: true, uniforms: { uHills: hills, fogNear: { value: 0 } },
   vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-  fragmentShader: `varying vec3 d; ${AIR} void main(){ gl_FragColor = vec4(grade(airColor(normalize(d), 1.)), 1.); gl_FragColor.rgb = toneMapping(gl_FragColor.rgb);\n#include <colorspace_fragment>\n}` }));
+  fragmentShader: `#define HILLS\nvarying vec3 d; ${AIR} void main(){ gl_FragColor = vec4(grade(airColor(normalize(d), 1.)), 1.); gl_FragColor.rgb = toneMapping(gl_FragColor.rgb);\n#include <colorspace_fragment>\n}` }));
 shadeSky.frustumCulled = false; shadeSky.renderOrder = .9; scene.add(shadeSky);
 
 // ---------- loading
@@ -62,12 +63,15 @@ const dry = (x, z) => ground(x, z) > level(z) + .13;
 // ---------- materials
 const lam = (o) => new THREE.MeshLambertMaterial(o);
 const floorMat = lit(lam({ map: T.floor, normalMap: T.mud_n, normalScale: new THREE.Vector2(.9, .9) }), {
-  uniforms: { uMud: { value: T.mud }, uNoise: { value: T.bark } }, vertPars: 'attribute vec2 zone; varying vec2 vZone;', vert: 'vZone = zone;', pars: 'uniform sampler2D uMud, uNoise; varying vec2 vZone;',
+  uniforms: { uMud: { value: T.mud }, uNoise: { value: T.bark } }, vertPars: 'attribute vec3 zone; varying vec3 vZone;', vert: 'vZone = zone;', pars: 'uniform sampler2D uMud, uNoise; varying vec3 vZone;',
   color: `{ vec3 mud = texture2D(uMud, vMapUv * 1.1).rgb, leaf = diffuseColor.rgb; float n = texture2D(uNoise, vMapUv * .5).g, n2 = texture2D(uNoise, vMapUv * .1).b;
     vec3 moss = mix(vec3(.03, .06, .008), vec3(.13, .20, .025), n);
     vec3 g = mix(leaf * vec3(.62, .75, .42), moss, smoothstep(.38, .60, n2 + (n - .5) * .4 + .10));
     float p = smoothstep(.35, .65, vZone.x + (n - .5) * .5);
-    diffuseColor.rgb = mix(g, mud * mix(vec3(1.05, .92, .74), leaf * 2.2, .18), p) * mix(1., .45, vZone.y); }` });
+    diffuseColor.rgb = mix(g, mud * mix(vec3(1.05, .92, .74), leaf * 2.2, .18), p) * mix(1., .45, vZone.y);
+    vec3 field = mix(vec3(.023,.091,.012), vec3(.23,.365,.047), smoothstep(.20,.81,n2*.7+n*.3)) * (.60+.75*n);
+    vec3 trail = vec3(.43,.235,.112)*(.53 + .73*n) + mud*.55;
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(field,trail,p), vZone.z); }` });
 const barkMat = lit(lam({ vertexColors: true }), { uniforms: { uBark: { value: T.bark }, uBarkN: { value: T.bark_n } }, vertPars: 'varying vec3 vNo;', vert: 'vNo = normal;', pars: 'uniform sampler2D uBark, uBarkN; varying vec3 vNo; float mossy;',
   color: `vec3 w2 = abs(vNo); float side = w2.x / (w2.x + w2.z + .001); side = smoothstep(.3, .7, side);
     vec2 u1 = vec2(vL.z, vL.y * .35) * .62, u2 = vec2(vL.x, vL.y * .35) * .62;
@@ -78,7 +82,7 @@ const barkMat = lit(lam({ vertexColors: true }), { uniforms: { uBark: { value: T
     normal = normalize(normal + (tx * bn.x * sign(side > .5 ? 1. : 1.) + ty * bn.y) * mix(.75, .30, mossy)); }` });
 const breeze = (a) => `{ float b = sin(uTime * 1.7 + wp.x * .8 + (wp.z + uLap) * .6) + .5 * sin(uTime * 3.1 + wp.x * 2.1); wp.x += b * ${a}; wp.z += b * ${a} * .6; }`;
 const card = (map, back, sway, extra = '') => lit(lam({ map, alphaTest: .35, alphaToCoverage: true, side: THREE.DoubleSide }), { back, sway: breeze(sway), color: extra });
-const leafMat = card(T.spray, 1.5, '.035', 'diffuseColor.rgb *= vec3(.95, 1., .7);');
+const leafMat = card(T.spray, 1.5, '.035', 'diffuseColor.rgb *= vec3(.95, 1., .7) * mix(1., .48, fogNear);');
 const fernMat = card(T.fern, 1.0, 'transformed.y * .05', 'diffuseColor.rgb *= vec3(1.35, 1.65, .95) * (.35 + .65 * smoothstep(0., .5, vMapUv.y));');
 const grassMat = lit(lam({ vertexColors: true, side: THREE.DoubleSide }), { back: 1.1, sway: breeze('transformed.y * .16') });
 const petals = () => lit(lam({ vertexColors: true, side: THREE.DoubleSide }), { back: .5, sway: breeze('transformed.y * .12') }), petalMat = petals(), litterMat = petals(); // two, because only the litter has per-item shades
@@ -91,13 +95,15 @@ const rockMat = lit(lam({ map: T.rock, normalMap: T.rock_n }), mossTop('.12')), 
 
 // ---------- one 60 m piece
 const piece = new THREE.Group(), layers = [], R = rng(11), U = (a, b) => a + (b - a) * R(), N = () => sqrtN(); function sqrtN() { return Math.sqrt(-2 * Math.log(1 - R())) * cos(6.2832 * R()); }
-{ const xs = []; for (let i = 0; i <= 14; i++) xs.push(-46 + i * 2.4); for (let x = -12; x < 5; x += .24) xs.push(x); for (let i = 0; i <= 18; i++) xs.push(5 + i * 2.3);
-  const nz = 150, nx = xs.length, pos = [], nor = [], uv = [], zone = [], idx = [];
-  for (let j = 0; j <= nz; j++) for (const x of xs) { const z = j * P / nz, y = ground(x, z), e = .12, n = new THREE.Vector3(ground(x - e, z) - ground(x + e, z), 2 * e, ground(x, z - e) - ground(x, z + e)).normalize();
-    pos.push(x, y, z); nor.push(n.x, n.y, n.z); uv.push(x * .4, z * .4); zone.push(1 - sst(abs(x) + .22 * wave(x, z, 1.6, 5), .65, 1.3), 1 - sst(y - level(z), -.02, .22)); }
+const xs = []; for (let i = 0; i <= 14; i++) xs.push(-46 + i * 2.4); for (let x = -12; x < 5; x += .24) xs.push(x); for (let i = 0; i <= 18; i++) xs.push(5 + i * 2.3);
+function terrain(group, height, open) {
+  const nz = open ? 120 : 150, nx = xs.length, pos = [], nor = [], uv = [], zone = [], idx = [];
+  for (let j = 0; j <= nz; j++) for (const x of xs) { const z = j * P / nz, y = height(x, z), e = .12, n = new THREE.Vector3(height(x - e, z) - height(x + e, z), 2 * e, height(x, z - e) - height(x, z + e)).normalize();
+    pos.push(x, y, z); nor.push(n.x, n.y, n.z); uv.push(x * .4, z * .4); zone.push(1 - sst(abs(x) + .22 * wave(x, z, 1.6, 5), .65, 1.3), 1 - sst(y - level(z), -.02, .22), open ? open(z) : 0); }
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i; idx.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1); }
-  const g = new THREE.BufferGeometry(), A = (n, d, k) => g.setAttribute(n, new THREE.Float32BufferAttribute(d, k)); A('position', pos, 3); A('normal', nor, 3); A('uv', uv, 2); A('zone', zone, 2); g.setIndex(idx);
-  const m = new THREE.Mesh(g, floorMat); m.receiveShadow = true; m.renderOrder = .8; piece.add(m); }
+  const g = new THREE.BufferGeometry(), A = (n, d, k) => g.setAttribute(n, new THREE.Float32BufferAttribute(d, k)); A('position', pos, 3); A('normal', nor, 3); A('uv', uv, 2); A('zone', zone, 3); g.setIndex(idx);
+  const m = new THREE.Mesh(g, floorMat); m.receiveShadow = true; m.renderOrder = .8; group.add(m); return m; }
+terrain(piece, ground);
 
 const M4 = new THREE.Matrix4(), QT = new THREE.Quaternion(), EU = new THREE.Euler(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3();
 // items: [x, y, z, scale, yaw, tiltX, tiltZ]. slabs: split along the ride so that far slabs can show fewer.
@@ -145,9 +151,9 @@ scatter(parts.log0, logMat, HURDLES.map((z, i) => [.1, ground(0, z) + .10, z, .8
 scatter(parts.stump0, stumpMat, [[2.75, ground(2.75, 8.5) - .05, 8.5, .9, 1], [2.9, ground(2.9, 29) - .05, 29, .9, 2]]);
 
 // soft sunbeams: long cards that lean along the sun and always turn to the eye
-{ const g = new THREE.PlaneGeometry(1, 1, 1, 1), m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uTime: time },
-    vertexShader: `varying vec2 q; varying float f, id; void main(){ vec3 s = ${`vec3(${SUN.toArray().map((x) => x.toFixed(4)).join()})`}; vec4 c = modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.); vec2 z = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz)); vec3 r = normalize(cross(s, cameraPosition - c.xyz)); vec3 p = c.xyz + s * position.y * z.y + r * position.x * z.x;
-      q = uv; id = c.x * 7.3; vec4 e = viewMatrix * vec4(p, 1.); f = smoothstep(3., 11., -e.z) * (1. - smoothstep(26., 52., -e.z)); gl_Position = projectionMatrix * e; }`,
+{ const g = new THREE.PlaneGeometry(1, 1, 1, 1), m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uTime: time, uBend: bend, uTrail: trail },
+    vertexShader: `${BEND} varying vec2 q; varying float f, id; void main(){ vec3 s = ${`vec3(${SUN.toArray().map((x) => x.toFixed(4)).join()})`}; vec4 c = modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.); vec2 z = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz)); vec3 r = normalize(cross(s, cameraPosition - c.xyz)); vec3 p = c.xyz + s * position.y * z.y + r * position.x * z.x;
+      q = uv; id = c.x * 7.3; vec4 e = viewMatrix * vec4(p, 1.); f = smoothstep(3., 11., -e.z) * (1. - smoothstep(26., 52., -e.z)); vec4 mvPosition = viewMatrix * vec4(curved(p), 1.); gl_Position = projectionMatrix * mvPosition; }`,
     fragmentShader: `uniform float uTime; varying vec2 q; varying float f, id; void main(){ float x = abs(q.x - .5) * 2.; float a = pow(1. - x, 1.8) * smoothstep(0., .35, q.y) * smoothstep(1., .55, q.y) * f * (.75 + .25 * sin(uTime * .35 + id)); gl_FragColor = vec4(vec3(1., .84, .52), a * .17); }` });
   const L = []; for (let i = 0; i < 26; i++) { const x = R() < .55 ? U(-9, -1.5) : U(1.5, 9), z = U(0, P); L.push([x, z]); }
   const b = new THREE.InstancedMesh(g, m, L.length); L.forEach(([x, z], i) => b.setMatrixAt(i, M4.compose(V1.set(x, pathY(z) + 4.2, z), QT.identity(), V2.set(U(.5, 1.7), U(10, 14), 1)))); b.frustumCulled = false; b.renderOrder = 5; piece.add(b); }
@@ -171,7 +177,7 @@ body.traverse((o) => { if (!o.isMesh) return; o.castShadow = true; o.receiveShad
           float patchy = texture2D(uFur, vRest.zy * .35).r; diffuseColor.rgb *= .80 + .36 * fur.r + .10 * (patchy - .5); }`}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${h || tack ? '' : 'normal = normalize(normal + vec3(fur.g - .5, (fur.g - .5) * .4, 0.) * .55);'}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        { float k = mix(texture2D(uLight, (vW.xz - vW.y * vec2(${(SUN.x / SUN.y).toFixed(4)}, ${(SUN.z / SUN.y).toFixed(4)})) * .05).r, 1., .30); reflectedLight.directDiffuse *= k; reflectedLight.directSpecular *= k;
+        { float k = mix(texture2D(uLight, (vW.xz - vW.y * vec2(${(SUN.x / SUN.y).toFixed(4)}, ${(SUN.z / SUN.y).toFixed(4)})) * .05).r, 1., .30 + .60*fogNear); reflectedLight.directDiffuse *= k; reflectedLight.directSpecular *= k;
           vec3 sv = (viewMatrix * vec4(${SUN.toArray().map((x) => x.toFixed(4)).join()}, 0.)).xyz; float fr = pow(1. - max(dot(normal, normalize(vViewPosition)), 0.), 3.);
           reflectedLight.directDiffuse += vec3(1., .80, .50) * fr * (.35 + max(dot(normal, sv), 0.)) * ${girl ? 'diffuseColor.rgb * .5' : tack || locks ? 'diffuseColor.rgb * .8' : h ? '.9' : '.75'};
           ${h || (tack && !girl) ? '' : 'float soft = smoothstep(-.45, .55, dot(normal, sv)) - max(dot(normal, sv), 0.); reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1., .80, .62) * max(soft, 0.) * .55 * k;'}
@@ -192,6 +198,7 @@ const LIMBS = Object.entries(LEAP).flatMap(([n, k]) => (/^[fh][a-z]{3}$/.test(n)
 const qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), qC = new THREE.Quaternion(), sideways = new THREE.Vector3(1, 0, 0);
 // ---------- the rider: sits deep in the gallop, looks into the turns, folds forward over the logs, plait flying
 const seat = {}, joint = {}, qD = new THREE.Quaternion(), qS = new THREE.Quaternion(), eul = new THREE.Euler(); body.traverse((o) => { if (!o.isBone) return; const g = new THREE.Quaternion(); for (let q = o.parent; q && q !== body; q = q.parent) g.premultiply(q.quaternion); (/^r_/.test(o.name) ? seat : joint)[o.name.replace(/^r_/, '')] = { b: o, q: o.quaternion.clone(), p: o.position.clone(), g, i: g.clone().invert(), at: body.worldToLocal(o.getWorldPosition(new THREE.Vector3())) }; });
+const sides = [['L', 1], ['R', -1]];
 const spine0 = seat.pelvis.g.clone().invert();
 function pose(n, rx, ry = 0, rz = 0, first) { const s = seat[n]; qD.setFromEuler(eul.set(rx, ry, rz)); if (first) qD.multiply(first); s.b.quaternion.copy(s.i).multiply(qD).multiply(s.g).multiply(s.q); } // turns are in the unicorn's own directions: x + = forward
 function ride(f, t, lean) { // f: place in the stride 0-1, t: jump 0-1
@@ -199,7 +206,7 @@ function ride(f, t, lean) { // f: place in the stride 0-1, t: jump 0-1
   qS.identity(); for (let q = P0.b.parent; q && q !== body; q = q.parent) qS.premultiply(q.quaternion); qS.multiply(spine0).invert(); qA.identity().slerp(qS, .55 * still); // her back evens out the rocking
   P0.b.position.copy(P0.p); V1.set(0, (.018 - .018 * c) * still + .075 * w, .03 * w).applyQuaternion(P0.i); P0.b.position.add(V1);
   pose('pelvis', .03 * s * still + .10 * w); pose('waist', (.05 - .05 * c) * still + .20 * w, 0, -lean * .05, qA); pose('chest', .035 * s * still + .16 * w, lean * .06, -lean * .06); pose('head', -.06 * s * still - .34 * w, lean * .26, lean * .05);
-  for (const [k, m] of [['L', 1], ['R', -1]]) { pose('thigh' + k, -.03 * s * still - .02 * w); pose('shin' + k, .04 * c * still + .10 * w); pose('foot' + k, -.03 * c * still - .10 * w); pose('arm' + k, .05 * s * still - .42 * w, 0, m * .02); pose('fore' + k, -.07 * s * still + .10 * w); }
+  for (const [k, m] of sides) { pose('thigh' + k, -.03 * s * still - .02 * w); pose('shin' + k, .04 * c * still + .10 * w); pose('foot' + k, -.03 * c * still - .10 * w); pose('arm' + k, .05 * s * still - .42 * w, 0, m * .02); pose('fore' + k, -.07 * s * still + .10 * w); }
   for (let i = 0; i < 5; i++) pose('plait' + i, (i ? .085 : .05) * Math.sin(a - .9 * i - .6) * still + (i ? -.03 : .06) - calm * (i ? .16 : .85) + (t ? .16 * cos(PI * t) * w : 0), -lean * .10 + .045 * Math.sin(a - 1.1 * i) * still);
 }
 // standing still: every joint settles to her resting pose; she breathes, nods, flicks her tail and looks about
@@ -227,27 +234,56 @@ const stars = new THREE.Points(bG, new THREE.ShaderMaterial({ uniforms: bU, tran
 function burst(p, k) { for (let i = 0; i < 40 * k; i++, bI = (bI + 1) % BN) { const a = Math.random() * 6.3, u = Math.random() * 1.6 - .6, r = .5 + Math.random() * .9; bAt.set([p.x, p.y, p.z, bU.uT.value], bI * 4); bGo.set([cos(a) * r, u * r + .5, sin(a) * r, Math.random()], bI * 4); } bG.attributes.from.needsUpdate = bG.attributes.go.needsUpdate = true; }
 
 // ---------- sounds, made by Grok: hooves, stream, birds
-const sound = createSound(), hear = { gait: 0, pace: 0, air: false, stream: 0, inView: true }; let quiet = false; try { quiet = localStorage.getItem('unicon1.quiet') === '1'; } catch { /* private mode */ }
+const sound = createSound(), hear = { gait: 0, pace: 0, air: false, stream: 0, river: 0, fall: 0, inView: true }; let quiet = false; try { quiet = localStorage.getItem('unicon1.quiet') === '1'; } catch { /* private mode */ }
 for (const n of ['pointerup', 'touchend', 'click']) addEventListener(n, sound.unlock, true);
 const hush = (q) => { quiet = q; sound.setMuted(q); $('snd').textContent = q ? '🔇' : '🔊'; $('snd').setAttribute('aria-pressed', !q); try { localStorage.setItem('unicon1.quiet', q ? '1' : '0'); } catch { /* private mode */ } }; hush(quiet); $('snd').onclick = () => hush(!quiet);
 
 // ---------- the story
 const tack = {}; body.traverse((o) => { if (/^tack_/.test(o.name)) { tack[o.name.slice(5)] = o; o.userData.drop = { value: 0 }; } });
-const fawn = createFawn(THREE, gF.scene, T.fawn); scene.add(fawn.root);
-const rabbit = createFawn(THREE, gR.scene, T.rabbit, .72); scene.add(rabbit.root);
-const story = createStory({ THREE, $, sst, clamp, mix, tack, seat, hips: seat.pelvis.at, pose, fawn, rabbit, only: Q.get('meet'), level, ground, centre, halfW: stream.halfW, scene, uni, burst, play: sound.play, names: window.names, rocks: [0, 1, 2, 3].map((k) => parts['rock' + k]), rockMat, logMat, camera, P, RISE, soon: Q.has('meet') });
+const meeting = new THREE.Group(); scene.add(meeting);
+const fawn = createFawn(THREE, gF.scene, T.fawn); meeting.add(fawn.root);
+const rabbit = createFawn(THREE, gR.scene, T.rabbit, .72); meeting.add(rabbit.root);
+const story = createStory({ THREE, $, sst, clamp, mix, tack, seat, hips: seat.pelvis.at, pose, fawn, rabbit, only: Q.get('meet'), level, ground, centre, halfW: stream.halfW, scene: meeting, uni, burst, play: sound.play, names: window.names, rocks: [0, 1, 2, 3].map((k) => parts['rock' + k]), rockMat, logMat, camera, P, RISE, soon: Q.has('meet') });
 let pace = 1, gait = 0, face = 0;
 
 // ---------- cameras, steering, frame loop
 const views = [ // [eye, target, horizontal angle]
   [[1.85, 1.75, -5.0], [-.7, 1.22, 4.5], 60], [[-4.6, 1.15, 2.4], [.2, 1.12, .35], 58], [[-2.3, 1.05, 4.7], [.05, 1.2, .5], 48]];
 if (Q.has('eye')) views[0] = [Q.get('eye').split(',').map(Number), Q.get('aim').split(',').map(Number), num('fov', 50)];
-// She always clears a log by herself with a small hop; a tap makes a big, sparkling leap.
+const valley = createValley({ scene, parts, rng, ground, terrain, stream, rockMat, barkMat, leafMat, grassMat, tuft, geo, breeze, T, sst, D, dots });
+const hooves = [bones.fhoofL, bones.fhoofR, bones.hhoofL, bones.hhoofR];
+const contacts = new Uint8Array(hooves.length), toe = new THREE.Vector3();
+let wading = 0;
+const preview = Q.get('valley'), rivers = { jumped: 0, splashed: 0 };
+const round = 26 * P, startAt = preview === '1' ? -3*SPEED : (preview === 'fall' ? fall : edges[+preview?.slice(-1)-1]) - 5*SPEED;
+let road = 0, world, gap, wet = false, river = -1, ready = false, told = false, hint = false;
+function route() {
+  road = (laps * P + z) % round - 720;
+  world = road < 0 ? 'woods' : road < 13 || road >= 827 ? 'gate' : 'valley';
+  river = road < 0 ? -1 : road <= edges[0]+widths[0] ? 0 : road <= edges[1]+widths[1] ? 1 : road <= edges[2]+widths[2] ? 2 : -1;
+  gap = river < 0 ? null : edges[river]-road;
+}
+// She always clears a log by herself with a small hop. A tap makes a big, sparkling leap.
 const HOP = [.72, .74], BIG = [1.05, .96]; // height in metres, seconds in the air
-let air = null, armed = false; const nextLog = () => min(...HURDLES.flatMap((h) => [h - z, h + P - z]).filter((v) => v > .1));
-function start(kind, big) { air = { t: 0, h: kind[0], T: kind[1], big }; armed = false; if (big) { sound.play('whoosh'); sound.play('sparkle'); } }
-function tap() { if (air || pace < 1 || (story.stopAt && z > 28 && z < story.stopAt)) return; if (nextLog() < SPEED * BIG[1] + 2.5) armed = true; else start(BIG, true); }
+const flight = { t: 0, h: 0, T: 0, big: false, crossing: false };
+let air = null, armed = false;
+function nextLog() {
+  if (road >= 0) return Infinity;
+  const u = wrap(z), d = (u < HURDLES[0]-.1 ? HURDLES[0] : u < HURDLES[1]-.1 ? HURDLES[1] : P+HURDLES[0])-u;
+  return road + d < 0 ? d : Infinity;
+}
+function start(h, T, big, crossing = false) {
+  air = flight; air.t = 0; air.h = h; air.T = T; air.big = big; air.crossing = crossing; armed = false;
+  if (big) { sound.play('whoosh'); sound.play('sparkle'); }
+}
+function tap() {
+  if (pace < 1 || (story.stopAt && z > 28 && z < story.stopAt)) return;
+  if (gap !== null && gap <= SPEED * 1.2 + .001) { if (gap >= 1.44 && !air?.crossing) ready = true; return; }
+  if (air) return;
+  if (nextLog() < SPEED * BIG[1] + 2.5) armed = true; else start(BIG[0], BIG[1], true);
+}
 let view = num('view', 0), eye = views[view][0].slice(), aim = views[view][1].slice(), fov = views[view][2], x = 0, want = 0, z = num('z', 14), laps = num('lap', 0), ratio = min(devicePixelRatio, num('dpr', 1.75)), W0 = 0, H0 = 0, drag = null;
+if (Number.isFinite(startAt)) { laps = floor((startAt+720-12)/P); z = startAt+720-laps*P; }
 $('view').onclick = () => { view = (view + 1) % views.length; };
 gl.domElement.addEventListener('pointerdown', (e) => { if (drag) return; drag = [e.pointerId, e.clientX, want, e.timeStamp, 0]; gl.domElement.setPointerCapture(e.pointerId); });
 gl.domElement.addEventListener('pointermove', (e) => { if (drag?.[0] !== e.pointerId) return; drag[4] = max(drag[4], abs(e.clientX - drag[1])); if (drag[4] > 12) want = clamp(drag[2] - (e.clientX - drag[1]) / innerWidth * 4 * (view === 2 ? -1 : 1), -.95, .95); });
@@ -256,44 +292,143 @@ for (const n of ['pointercancel', 'lostpointercapture']) gl.domElement.addEventL
 for (const n of ['contextmenu', 'gesturestart', 'dblclick']) addEventListener(n, (e) => e.preventDefault());
 function size() { const w = innerWidth, h = innerHeight; if (w === W0 && h === H0 && gl.getPixelRatio() === ratio) return; W0 = w; H0 = h; dots.value = ratio; gl.setPixelRatio(ratio); gl.setSize(w, h, false); camera.aspect = w / h; }
 const eyeV = new THREE.Vector3(), aimV = new THREE.Vector3(); let narrow = 1, calls = 0, tris = 0, lean = 0, high = 0, detail = num('detail', 1);
+let yaw, pitch, reach, offset, bank = 0, strength = 0;
+const closeUp = ['puzzle', 'hops', 'seek', 'try', 'back'];
+function follow(dt, y, open, heading) {
+  const E = story.cam ? eye : views[view][0], A = story.cam ? aim : views[view][1];
+  const front = sst(-E[2],0,5)*open, dx = E[0]-4.15*front, dz = E[2]-.6*front;
+  const ax = A[0]+.9*front, az = A[2], h = eye[1]+1.05*sst(-eye[2],0,5)*open + high*.64;
+  const fallGap=fall-road, showFall=front*sst(fallGap,-8,9)*(1-sst(fallGap,48,65));
+  const portrait=1-sst(camera.aspect,.69,1.04);
+  const target = Math.atan2(ax-dx+.15*x,az-dz), angle = target+heading-(.42+.12*portrait)*showFall;
+  const tilt = Math.atan2(aim[1]+high*.84-h,hypot(ax-dx+.15*x,az-dz))+.054*showFall;
+  const dist = -dx*sin(target)-dz*cos(target), side = dx*cos(target)-dz*sin(target);
+  if (story.cam || yaw === undefined) {
+    yaw = angle; pitch = tilt; reach = dist; offset = side;
+  } else {
+    const a = Math.atan2(sin(angle-yaw),cos(angle-yaw)), b = tilt-pitch, ease = 1-Math.exp(-5*dt);
+    const k = min(ease, .429*dt/max(.0001,hypot(a,b)));
+    yaw += a*k; pitch += b*k; reach += (dist-reach)*ease; offset += (side-offset)*ease;
+  }
+  const nearRiver = min(abs(road-150),abs(road-390),abs(road-630));
+  const room = 1-sst(nearRiver,6,22), frontView = sst(eye[2],2.4,4.7);
+  const extra = room*(1.51-.39*sst(-eye[2],0,5)*open+1.49*frontView);
+  const rise = air?.crossing ? air.h*sin(PI*air.t)**2 : 0;
+  const d = reach+extra+showFall*1.05;
+  eyeV.set(x*.55+offset*cos(yaw)-d*sin(yaw),y+h+.10*room+.65*rise-.35*wading+.27*showFall,z-d*cos(yaw)-offset*sin(yaw));
+  aimV.set(eyeV.x+sin(yaw),eyeV.y+Math.tan(pitch),eyeV.z+cos(yaw));
+  return showFall*(3+10*portrait)+2.5*room*frontView;
+}
 function draw(now, dt) {
   size(); time.value = now;
-  if (frozen === null) { const s = story.stopAt; pace = s === null ? min(1, pace + dt / 1.4) : z < s - 9 ? pace : z > s - .03 ? 0 : max(.05, Math.sqrt((s - z) / 9)); z += SPEED * pace * dt; if (s !== null && z > s - .03 && z < s + 1) z = s; if (z >= P + 12) { z -= P; laps++; story.newLap(); }
+  if (frozen === null) { const s = story.stopAt; pace = s === null ? min(1, pace + dt / 1.4) : z < s - 9 ? pace : z > s - .03 ? 0 : max(.05, Math.sqrt((s - z) / 9)); z += SPEED * pace * dt; if (s !== null && z > s - .03 && z < s + 1) z = s; if (z >= P + 12) { z -= P; camera.position.z -= P; laps++; story.newLap(); }
     if (story.busy()) want = 0; const df = (story.face - face) * (1 - Math.exp(-dt * 2.2)); face += df; const amp = max(sst(pace, 0, .6), min(.45, abs(story.face - face) * .6)); calm = 1 - amp; gait += dt * (amp > .01 ? max(.55, Math.sqrt(pace)) : 0); }
   lap.value = stream.uLap.value = (laps % 400) * P; stream.update(now);
   const ease = 1 - Math.exp(-dt * 3), old = x; x += (want - x) * ease; lean += ((dt ? (x - old) / dt : 0) - lean) * ease;
+  route();
+  const r = road < -360 ? road+round : road, border = min(r,840-r);
+  const open = sst(border,-18,13), y = pathY(z);
+  scene.fog.near = shadeSky.material.uniforms.fogNear.value = open;
+  const woods = world === 'woods' && border <= -13;
+  meeting.visible = woods;
+  const free = !story.busy() && !(border < 10 && story.pending());
+  strength = free ? min(1,strength+dt*.6) : max(0,strength-dt*.6);
+  const weight = story.busy() ? 0 : strength, field = sst(border,-24,13)*weight;
+  // Leave 30% of the tangent in the scene for the rider and camera to follow.
+  const a = r*.06041524, b = r*.09666439, slope = -.34437*cos(a)+.15466*cos(b);
+  const curve = (.72*sin(a)-.51*sin(b))*field, wood = (.0048*sin(road*2*PI/130)+.0025*sin(road*2*PI/78))*(1-open)*weight;
+  bend.value.set(z,wood,field,r); trail.value.set(-5.7*sin(a)+1.6*sin(b),-1.5*sin(r*.05235988),.70*slope,0);
+  const heading = .30*slope*field + 6*wood;
+  bank += (curve+wood*66-bank)*ease; if (story.busy()) bank = 0;
   const [E, A, F] = story.cam || views[view]; for (let i = 0; i < 3; i++) { eye[i] += (E[i] - eye[i]) * ease; aim[i] += (A[i] - aim[i]) * ease; } fov += (F - fov) * ease;
-  const y = pathY(z);
-  if (Q.has('leap')) air = { t: num('leap', .5), h: BIG[0], T: BIG[1], big: true }, high = 4 * BIG[0] * air.t * (1 - air.t);
-  else if (air) { air.t += dt / air.T; if (air.t >= 1) { air = null; sound.play('land'); } }
-  if (!air && frozen === null) { const d = nextLog(), k = armed ? BIG : HOP; if (d < SPEED * max(.35, pace) * k[1] / 2) start(k, armed); }
+  if (Q.has('leap')) { air = flight; air.h = BIG[0]; air.t = num('leap',.5); air.big = true; high = 4*air.h*air.t*(1-air.t); }
+  else if (air) { air.t += dt / air.T; if (air.t >= 1) { if (air.crossing) rivers.jumped++; air = null; sound.play('land'); } }
+  if (gap !== null && gap < 28 && !told) { hint = told = true; $('hint').textContent = 'A river! Tap to jump'; $('hint').classList.add('river-hint'); $('hint').style.opacity = 1; }
+  if (hint && gap < 8) { $('hint').style.opacity = 0; hint = false; }
+  if (told && !hint && gap > 28) $('hint').classList.remove('river-hint');
+  if (!air && frozen === null) {
+    const d = nextLog(), k = armed ? BIG : HOP;
+    if (ready && gap <= 2.16) { const w = widths[river]; start(.86+w*.14, (w+gap+2.15)/SPEED, true, true); ready = false; }
+    else if (d < SPEED * max(.35, pace) * k[1] / 2) start(k[0], k[1], armed);
+  }
+  const inWater = gap !== null && gap <= 0 && !air;
+  if (inWater && !wet) { rivers.splashed++; sound.play('splash'); }
+  wet = inWater;
+  const riverIndex = clamp(Math.round((r-150)/240),0,2);
+  const riverZ = 150+240*riverIndex;
+  const ford = r-riverZ+30;
+  wading = air || abs(r-riverZ)>6 ? 0 : .25*(1-sst(bankDistance(x,ford,riverIndex,sst),-.80,.45));
   const t = air ? air.t : 0, up = air ? 4 * air.h * t * (1 - t) : 0; high += (up - high) * (1 - Math.exp(-dt * 8));
-  uni.position.set(x, y + up, z); uni.rotation.set(-RISE / P + (air ? (-.30 * cos(PI * t)) * sin(PI * min(1, t * 1.1 + .04)) ** .6 * air.h : 0), lean * .22 + face, -lean * .10);
-  blob.position.set(x, y + .035, z); blob.rotation.y = lean * .22 + face; blob.scale.setScalar(1 - up * .22); blob.material.opacity = 1 - up * .45;
+  uni.position.set(x, y + up - wading, z); uni.rotation.set(-RISE / P + .07854*cos(r*.05235988)*field + (air ? (-.30 * cos(PI * t)) * sin(PI * min(1, t * 1.1 + .04)) ** .6 * air.h : 0), lean * .22 + face + heading, -lean * .10 - bank*.115);
+  blob.position.set(x, y + .035, z); blob.rotation.y = lean * .22 + face + heading; blob.visible = !wet; blob.scale.setScalar(1 - up * .22); blob.material.opacity = 1 - up * .45;
   mixer.setTime(t0 + (((frozen === null ? gait : frozen) % LOOP) + LOOP) % LOOP); settle(calm, now);
   if (air) leap(t);
-  ride(((((frozen === null ? gait : frozen) % LOOP) + LOOP) % LOOP) / LOOP, t, lean); bU.uT.value = now; story.update(dt, now, z); story.stand(now);
-  eyeV.set(eye[0] + x * .55, y + high * .5 + eye[1], z + eye[2]); aimV.set(aim[0] + x * .7, y + high * .85 + aim[1], z + aim[2]);
-  narrow += ((['puzzle', 'hops', 'seek', 'try', 'back'].includes(story.phase) ? .48 : 1) - narrow) * ease; // the crossing keeps all its stones in view on a tall screen
-  camera.position.copy(eyeV); camera.fov = 2 * Math.atan(Math.tan(fov * PI / 360) / clamp(camera.aspect, narrow, 1.6)) * 180 / PI; camera.lookAt(aimV); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); story.labels(); shadeSky.position.copy(eyeV);
+  ride(((((frozen === null ? gait : frozen) % LOOP) + LOOP) % LOOP) / LOOP, t, lean + bank); bU.uT.value = now; story.update(dt, now, z, woods); story.stand(now);
+  if (!air && abs(r-riverZ)<5) {
+    uni.updateMatrixWorld(true);
+    for(let i=0;i<hooves.length;i++) {
+      toe.setFromMatrixPosition(hooves[i].matrixWorld);
+      const dz=toe.z-z, plane=waterY(toe.z);
+      const surface=plane-1.5*field*(sin((r+dz)*.05235988)-sin(r*.05235988));
+      const contact=toe.y-.08<surface && bankDistance(toe.x,ford+dz,riverIndex,sst)<-.015;
+      if (contact && !contacts[i]) valley.splash(toe.x,plane,toe.z,now);
+      contacts[i]=contact;
+    }
+  } else contacts.fill(0);
+  valley.spray(now);
+  const wider=follow(dt,y,open,heading);
+  narrow += ((closeUp.includes(story.phase) ? .48 : 1) - narrow) * ease; // the crossing keeps all its stones in view on a tall screen
+  camera.position.copy(eyeV); camera.fov = 2 * Math.atan(Math.tan((fov+wider) * PI / 360) / clamp(camera.aspect, narrow, 1.6)) * 180 / PI; camera.lookAt(aimV); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); story.labels(); shadeSky.position.copy(eyeV);
   sun.target.position.set(x, y + .9, z); sun.position.copy(sun.target.position).addScaledVector(SUN, 8);
-  const cz = camera.position.z; // whole pieces that are out of sight
-  pieces.forEach((g, k) => { const a = (k - 1) * P - cz; g.visible = a < 72 && a + P > -72 && (view === 0 && !story.cam && !Q.has('eye') && fov > 59 ? a + P > -8 : true); });
+  const cz = camera.position.z, looking = cos(yaw), lo = cz - (looking > .72 ? 8 : 72), hi = cz + (looking < -.72 ? 8 : 72);
+  for (let i=0;i<pieces.length;i++) {
+    const g = pieces[i], at = g.position.z, tile = (laps+i-1+26)%26;
+    g.visible = tile < 12 && at < hi && at+P > lo;
+  }
+  const base = Math.round((z-r)/P)*P;
+  for (let i=0;i<valley.tiles.length;i++) {
+    const g = valley.tiles[i], at = base+i*P;
+    g.visible = at < hi && at+P > lo;
+    if (g.grove) {
+      g.grove.visible = at < (looking<-.72 ? hi : cz+167) && at+P > (looking>.72 ? lo : cz-167);
+      if (g.grove.visible) g.grove.position.set(0,pathY(at),at);
+    }
+    if (g.visible) { g.position.set(0,pathY(at),at); g.detail(max(0,abs(at+P/2-cz)-P/2),detail); }
+  }
   for (const [m, u, mid] of layers) { const d = max(0, abs(mid - camera.position.z) - u.half); if (u.thin) m.count = floor(u.all * detail * clamp(1.1 - d / (u.thin === 1 ? 26 : 40), .1, 1)); m.visible = d >= u.near && d < (u.thin ? 44 : u.far); }
   glow += ((air?.big ? 2.4 : 1) - glow) * min(1, dt * 5); spark.uGlow.value = glow; spark.uSize.value = .6 + .4 * glow; V1.set(-x, y + high * .6, -z); magic.update(now, V1, SPEED * pace);
-  hear.gait = gait; hear.pace = sst(pace, 0, .6); hear.air = !!air; hear.stream = clamp(1.25 - hypot(camera.position.x - centre(z), camera.position.y - y) / 12, .15, 1); sound.update(dt, hear);
+  hear.gait = gait; hear.pace = sst(pace, 0, .6); hear.air = !!air; hear.fall = 1-sst(abs(r-fall),4,50); hear.river = 1-sst(min(abs(r-150),abs(r-390),abs(r-630)),3,36); hear.stream = (1-open)*clamp(1.25 - hypot(camera.position.x - centre(z), camera.position.y - y) / 12, .15, 1); sound.update(dt, hear);
   gl.info.reset(); gl.render(scene, camera); calls = gl.info.render.calls; tris = gl.info.render.triangles;
 }
-story.auto = !location.search || Q.has('story') || Q.has('meet');
+story.auto = !preview && (!location.search || Q.has('story') || Q.has('meet'));
 if (story.auto && !Q.has('meet')) { z = 19.5; pace = 0; calm = 1; const go = () => { story.saddleUp(); eye = story.cam[0].slice(); aim = story.cam[1].slice(); fov = story.cam[2]; }; if (window.names.get('name')) go(); else window.names.ready.then(go); story.stopAt = 19.5; }
-gl.compile(scene, camera); draw(frozen ?? 0, 0);
-$('wait').style.opacity = 0; if (!story.auto) { setTimeout(() => { $('hint').style.opacity = 0; }, 9000); $('view').hidden = false; } else $('hint').style.opacity = 0;
-window.__story = story; window.__info = () => ({ phase: story.phase, z: +z.toFixed(2), pace: +pace.toFixed(2), detail, jump: air && +air.t.toFixed(2), big: !!air?.big, log: +nextLog().toFixed(1), high: +high.toFixed(2),  calls, triangles: tris, ratio, tex: gl.info.memory.textures });
+strength = story.auto ? 0 : 1;
+draw(frozen ?? 0, 0);
+{
+  // A draw on the canvas exercises the same programs, shadow pass and uploads as riding.
+  const state=[];
+  scene.traverse(o=>{
+    state.push([o,o.visible,o.frustumCulled,o.count]);
+    o.visible=true; o.frustumCulled=false;
+    if(o.isInstancedMesh) o.count=1;
+  });
+  gl.setViewport(0,0,1,1);
+  gl.render(scene,camera);
+  gl.getContext().finish();
+  for(const [o,visible,culled,count] of state) {
+    o.visible=visible; o.frustumCulled=culled;
+    if(o.isInstancedMesh) o.count=count;
+  }
+  gl.setViewport(0,0,W0,H0);
+  gl.info.reset(); gl.render(scene,camera);
+}
+$('wait').style.opacity = 0; if (!story.auto) { if (preview) $('hint').style.opacity = 0; else setTimeout(() => { $('hint').style.opacity = 0; }, 9000); $('view').hidden = false; } else $('hint').style.opacity = 0;
+window.__story = story; window.__info = () => ({ world, gap, wet, rivers, phase: story.phase, z: +z.toFixed(2), pace: +pace.toFixed(2), detail, jump: air && +air.t.toFixed(2), big: !!air?.big, log: +nextLog().toFixed(1), high: +high.toFixed(2),  calls, triangles: tris, ratio, tex: gl.info.memory.textures });
 if (frozen === null) {
   let last = 0, clock = 0, n = 0, sum = 0, slow = 0;
   requestAnimationFrame(function tick(t) {
     requestAnimationFrame(tick); if (!last) { last = t; return; }
-    const ms = t - last; last = t; const dt = $('name').hidden ? min(ms / 1000, .05) : 0; // the ride waits while she types a name
+    const ms = t - last; last = t; const dt = !document.hidden && $('name').hidden ? min(ms / 1000, .05) : 0; // the ride waits while she types a name
      clock += dt; draw(clock, dt);
     if (ms < 200) { sum += ms; n++; } // once a second: show the speed, and lower the sharpness a step if the device cannot keep up
     if (sum > 1000) { const f = n * 1000 / sum; $('info').textContent = `${Math.round(f)} pictures a second · sharpness ${ratio.toFixed(2)} · plants ${Math.round(detail * 100)}%`; slow = f < 57 ? slow + 1 : 0; if (slow > 1 && !Q.has('dpr')) { if (ratio > 1.25) ratio -= .25; else if (detail > .5) detail -= .25; else ratio = 1; slow = 0; } sum = n = 0; }

@@ -8,6 +8,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;-webkit-u
 #wait{position:fixed;inset:0;background:#8fae9f;display:grid;place-content:center;text-align:center;font-size:26px;text-shadow:0 2px 8px #0006;transition:opacity 1s;pointer-events:none}
 button{position:fixed;right:24px;bottom:calc(24px + env(safe-area-inset-bottom));min-width:128px;height:96px;border:0;border-radius:48px;background:#fffdf5d9;color:#33513f;font:700 20px system-ui,sans-serif;box-shadow:0 4px 18px #0004}
 #info{position:fixed;left:16px;bottom:calc(12px + env(safe-area-inset-bottom));font-size:15px;opacity:.85;text-shadow:0 1px 4px #000a;pointer-events:none}
+#hint.river-hint{left:max(18px,env(safe-area-inset-left));transform:none;transition-duration:.24s}
 #hint{position:fixed;left:50%;top:calc(20px + env(safe-area-inset-top));transform:translateX(-50%);padding:12px 26px;border-radius:30px;background:#fffdf5d9;color:#33513f;font-size:22px;white-space:nowrap;transition:opacity 1s;pointer-events:none}
 #badge,#badge2,#badge3{right:auto;bottom:auto;left:calc(20px + env(safe-area-inset-left));top:calc(18px + env(safe-area-inset-top));min-width:0;max-width:24vw;height:60px;padding:0 24px;border-radius:30px;font-size:24px;color:#6a4796;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #name{position:fixed;inset:var(--top,0px) 0 auto;height:var(--tall,100%);box-sizing:border-box;overflow:auto;display:grid;justify-items:center;align-content:start;padding:max(12px,min(9vh,(var(--tall,100vh) - 290px)/2)) 12px 12px;background:#1d3a2a80;z-index:2}
