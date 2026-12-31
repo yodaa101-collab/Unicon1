@@ -29,7 +29,10 @@ button{position:fixed;right:24px;bottom:calc(24px + env(safe-area-inset-bottom))
 #ask{position:fixed;left:50%;top:calc(18px + env(safe-area-inset-top));transform:translateX(-50%);box-sizing:border-box;max-width:46vw;padding:14px 24px;border-radius:28px;background:#fffdf5e8;color:#33513f;font-size:24px;text-align:center;box-shadow:0 6px 26px #0004;pointer-events:none}
 #ask b{display:block;font-size:42px;white-space:nowrap;color:#6a4796}#ask small{display:block;margin-top:4px;font-size:18px;line-height:1.3}
 #snd{bottom:auto;right:calc(20px + env(safe-area-inset-right));top:calc(18px + env(safe-area-inset-top));min-width:64px;width:64px;height:64px;padding:0;font-size:26px}
-#ask.side{top:calc(94px + env(safe-area-inset-top));left:auto;right:calc(20px + env(safe-area-inset-right));transform:none;max-width:none;width:min(330px,32vw);padding:12px}
+#again{bottom:auto;right:calc(20px + env(safe-area-inset-right));top:calc(94px + env(safe-area-inset-top));min-width:64px;width:64px;height:64px;padding:0}
+#again svg{display:block;margin:auto;width:32px;height:32px;stroke:currentColor;fill:none;stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
+#sure p{margin:0 0 6px;font-size:22px}#name #yes{background:#e8e0f2;color:#6a4796}
+#ask.side{left:auto;right:calc(100px + env(safe-area-inset-right));transform:none;max-width:none;width:min(330px,32vw);padding:12px}
 #go.side{left:auto;right:calc(24px + env(safe-area-inset-right));transform:none}
 #tray{position:fixed;right:calc(20px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));display:flex;gap:clamp(6px,1.5vw,18px);width:min(552px,calc(100% - 40px - env(safe-area-inset-left) - env(safe-area-inset-right)))}
 #tray:not([hidden])~#info{bottom:calc(190px + env(safe-area-inset-bottom))}
@@ -55,14 +58,14 @@ button{position:fixed;right:24px;bottom:calc(24px + env(safe-area-inset-bottom))
 @keyframes no{25%{margin-left:-9px}75%{margin-left:9px}}@keyframes nudge{40%{transform:translateY(-22px)}}
 </style>
 <script type="importmap">{"imports":{"three":"./three/three.module.js"}}</script></head>
-<body><canvas id="c"></canvas><div id="wait">Waking up the woods…</div><button id="view" hidden>Next view</button><button id="badge" hidden></button><button id="badge2" hidden></button><button id="badge3" hidden></button><form id="name" hidden autocomplete="off"><div><label for="who"></label><input id="who" maxlength="14" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done"><button></button></div></form>
+<body><canvas id="c"></canvas><div id="wait">Waking up the woods…</div><button id="view" hidden>Next view</button><button id="badge" hidden></button><button id="badge2" hidden></button><button id="badge3" hidden></button><form id="name" hidden autocomplete="off"><div><label for="who"></label><input id="who" maxlength="14" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done"><button></button></div><div id="sure" hidden><label>Start all over?</label><p>All the names will be forgotten.</p><button type="button" id="no">No, keep playing</button><button type="button" id="yes">Yes, start again</button></div></form>
 <div id="chips" hidden></div><div id="doors" hidden></div><div id="clues" hidden></div><div id="count" hidden></div><div id="ask" role="status" hidden></div>
 <div id="tray" hidden><button data-k="saddle"><img src="tex/icon_saddle.webp" alt="" draggable="false">Saddle</button><button data-k="bridle"><img src="tex/icon_bridle.webp" alt="" draggable="false">Bridle</button><button data-k="cloth"><img src="tex/icon_cloth.webp" alt="" draggable="false">Soft cloth</button></div>
 <div id="speeds" hidden>
 <button id="slower"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M9 32C-9 -5 49 -5 31 32M14 23l6 6 6-6"/></svg>Slower</button>
 <button id="faster"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M9 32C-9 -5 49 -5 31 32M14 26l6-6 6 6"/></svg>Faster</button>
 </div>
-<button id="snd" aria-label="Sound"></button><button id="go" hidden></button><button id="help" hidden></button><div id="hint">Slide to steer · Tap to jump</div><div id="info"></div>
+<button id="snd" aria-label="Sound"></button><button id="again" aria-label="Start again"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 9v7h7M7 16a10 10 0 1 1 3 8"/></svg></button><button id="go" hidden></button><button id="help" hidden></button><div id="hint">Slide to steer · Tap to jump</div><div id="info"></div>
 <script>
 { const $ = (i) => document.getElementById(i), card = $('name'), who = $('who'), kept = {}, SHOW = { name: ['badge', '🦄 '], fawn: ['badge2', '🦌 '], rabbit: ['badge3', '🐰 '] }; let done;
   const get = (k) => { try { return kept[k] ?? localStorage.getItem('unicon1.' + k) ?? ''; } catch { return ''; } }; // private mode: names last until the page closes
@@ -74,5 +77,7 @@ button{position:fixed;right:24px;bottom:calc(24px + env(safe-area-inset-bottom))
   const vv = window.visualViewport, fit = () => { card.style.setProperty('--tall', vv.height + 'px'); card.style.setProperty('--top', vv.offsetTop + 'px'); }; if (vv) { vv.onresize = vv.onscroll = fit; fit(); } // the card stays above the keyboard
   const Q = { name: 'What is your unicorn’s name?', fawn: 'What is the fawn’s name?', rabbit: 'What is the rabbit’s name?' };
   for (const k in SHOW) { show(k); $(SHOW[k][0]).onclick = () => { ask(k, Q[k], 'OK'); who.focus(); }; }
+  const sure = (on) => { card.firstElementChild.hidden = on; $('sure').hidden = card.hidden = !on; }; $('again').onclick = () => sure(true); $('no').onclick = () => { sure(false); };
+  $('yes').onclick = () => { try { for (const k of Object.keys(localStorage)) if (k.startsWith('unicon1.') && k !== 'unicon1.quiet') localStorage.removeItem(k); } catch { /* private mode: the new page forgets anyway */ } location.replace(location.pathname); }; // only the sound setting stays
   window.names = { get, ask, ready: get('name') || location.search ? Promise.resolve() : ask('name', Q.name, 'Let’s go!') }; }
 </script><script type="module">import('./woods.js').catch((e) => { document.getElementById('wait').textContent = 'The woods could not wake up. Close this page and open it again.'; throw e; });</script></body></html>
