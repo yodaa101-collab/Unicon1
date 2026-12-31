@@ -2,12 +2,11 @@
 import { makeRiddle, walk } from './riddle.js';
 import { createHome } from './burrows.js';
 const STOP = 48.2, ROWZ = 46, PITCH = 1.15; // where the unicorn stops and where the stones lie, metres into the 60 m piece
-const FIRST = 40, AGAIN = 150, VISITS = 4; // seconds of riding before the first and the next meetings; meetings in one sitting
 
 export function createStory(c) { // c: what woods.js shares
   const { THREE, $, sst, clamp, mix, tack, seat, hips, fawn, level, ground, centre, halfW, scene, uni, burst, play, names } = c, { sin, cos, PI, min, max, abs } = Math;
   const st = { phase: 'ride', stopAt: null, cam: null, face: 0, off: 0, busy: () => st.phase !== 'ride' };
-  let t = 0, rode = 0, met = 0, due = c.soon ? 0 : FIRST; const go = (p) => { st.phase = p; t = 0; };
+  let t = 0; const go = (p) => { st.phase = p; t = 0; };
   const say = (html, ms = 0) => { $('ask').innerHTML = html; $('ask').className = $('go').className = html.includes('<small>') ? 'side' : ''; $('ask').hidden = !html; clearTimeout(say.id); if (ms) say.id = setTimeout(() => say(''), ms); };
   const safe = (s) => s.replace(/[&<>]/g, (k) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[k]);
   const V = new THREE.Vector3(), W = new THREE.Vector3(), Q0 = new THREE.Quaternion(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), ID = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
@@ -52,7 +51,7 @@ export function createStory(c) { // c: what woods.js shares
   const stone = (i, r) => stones[i * 3 + r], SAFE = new THREE.Vector3(near + .75, 0, ROWZ), LOST = new THREE.Vector3(far - .5, 0, ROWZ); SAFE.y = ground(SAFE.x, SAFE.z); LOST.y = ground(LOST.x, LOST.z);
   let rid = null, picks = [], wrong = 0, wait = 0, hops = [], hopT = 0, lit = null, running = 0, right = false; const fpos = LOST.clone(); let fyaw = 1.35, fwant = 1.35;
   const label = (s) => ({ '+': '+', '-': '−', '*': '×' })[s.op] + s.n;
-  const task = () => { const n = safe(names.get('fawn') || 'The fawn'); return `<b>${n} has ${rid.start}. Get to ${rid.goal}!</b><small>Each stone changes the number.<br>Pick 4 stones, from far to near.<br>Every hop goes straight or one stone sideways.</small>`; };
+  const task = () => `<b>${rid.start} → ${rid.goal}</b><small>Hop on 4 stones. Make ${rid.goal}.</small>`;
   function paint() { for (const s of stones) { s.chip.classList.toggle('on', picks[s.i] === s.r); s.chip.classList.toggle('lit', lit === s); s.chip.setAttribute('aria-pressed', picks[s.i] === s.r); } $('go').hidden = picks.length < 4 || st.phase === 'hops'; $('go').textContent = 'Hop!'; }
   function pick(i, r) {
     if (st.phase !== 'puzzle') return;
@@ -70,26 +69,27 @@ export function createStory(c) { // c: what woods.js shares
     if (hopT < 0) { hopT += dt; if (hopT >= 0) { hopT = 0; A.copy(fpos); } return false; }
     if (!to) { hopT += dt; if (hopT > 1.1) { hops = [...picks.slice(0, 3).map((r, i) => stone(i, r)).reverse().map((s) => [s.at, .42, null]), [LOST, .5, null]]; hopT = 0; A.copy(fpos); $('count').hidden = true; } return false; }
     hopT += dt / T; const u = min(1, hopT); fpos.lerpVectors(A, to, sst(u, .12, .9)); lift = .42 * sin(PI * clamp((u - .12) / .76, 0, 1)); fpos.y = mix(A.y, to.y, u) + lift; air = u > .12 && u < .9 ? (u - .12) / .78 : 0; fwant = Math.atan2(to.x - A.x, to.z - A.z);
-    if (u >= 1) { air = lift = 0; land?.(); play(to === SAFE || to === LOST ? 'land' : 'stone'); burst(W.copy(to), .4); hops.shift(); hopT = hops.length ? (hops[0][0] ? -.16 : 0) : 0; if (hops.length && !hops[0][0]) { say(`That makes ${running}, not ${rid.goal}. Try another way!`); play('no'); } }
+    if (u >= 1) { air = lift = 0; land?.(); play(to === SAFE || to === LOST ? 'land' : 'stone'); burst(W.copy(to), .4); hops.shift(); hopT = hops.length ? (hops[0][0] ? -.16 : 0) : 0; if (hops.length && !hops[0][0]) { say(`That made ${running}. Try again!`); play('no'); } }
     return !hops.length;
   }
   st.newLap = () => { if (st.phase === 'ride' && !st.stopAt) { fpos.copy(LOST); fwant = fyaw = 1.35; } };
 
   // ---------- the rabbit takes turns with the fawn; whoever has no name yet comes first
   let zNow = 0, next = c.only || (names.get('fawn') && !names.get('rabbit') ? 'rabbit' : 'fawn');
-  const rideOn = () => { met++; rode = 0; due = AGAIN; st.cam = null; st.face = 0; st.stopAt = null; $('view').hidden = false; next = next === 'fawn' ? 'rabbit' : 'fawn'; go('ride'); };
+  const rideOn = () => { c.soon = false; st.cam = null; st.face = 0; st.stopAt = null; $('view').hidden = false; next = next === 'fawn' ? 'rabbit' : 'fawn'; go('ride'); };
   const home = createHome({ ...c, st, say, safe, go, z: () => zNow, done: rideOn }); st.home = home;
 
-  st.pending = () => st.auto && met < VISITS && rode > due - 3;
+  let helpTime = 0;
   // ---------- every frame
-  st.update = (dt, now, z, woods) => {
+  st.update = (dt, now, z, due) => {
+    if (helpTime > 0 && (helpTime -= dt) <= 0) $('hint').style.opacity = 0;
     t += dt; zNow = z; const copy = z > ROWZ + 14 ? 1 : 0; place.position.set(0, copy * c.RISE, copy * c.P);
     for (let i = drops.length; i--;) { const d = drops[i]; d[1] = min(1, d[1] + dt / .6); const k = d[1]; d[0].value = .5 * (1 - k) ** 2 * abs(cos(k * PI * 1.5)); if (k >= 1) drops.splice(i, 1); }
     if (st.phase === 'mount') { st.off = 1 - clamp(t / 1.9, 0, 1); if (t < 1.7 && Math.random() < dt * 9) burst(V.set(uni.position.x + st.off * .9, uni.position.y + 1.2 + (1 - st.off), uni.position.z + .3), .35);
       if (st.off < .06 && !tack.reins.visible) { tack.stir.visible = tack.reins.visible = true; tack.stirhang.visible = false; }
-      if (t > 2.6) { st.cam = null; st.stopAt = null; $('view').hidden = false; $('hint').style.opacity = 1; setTimeout(() => { $('hint').style.opacity = 0; }, 8000); go('ride'); } }
-    else if (st.phase === 'ride') { rode += dt; if (woods && st.auto && met < VISITS && rode > due && z > 13 && z < 22) { $('hint').style.opacity = 0; $('view').hidden = true; if (next === 'rabbit') { st.stopAt = home.STOP; home.start(); } else { fpos.copy(LOST); fwant = 1.35; st.stopAt = STOP; go('meet'); } } }
-    else if (st.phase === 'meet') { if (z > STOP - 12) st.cam = [[-4.4, 1.25, -1.5], [-8.8, .42, -2.2], 40]; if (z >= STOP - .05) { st.face = -1.45; if (!st.told) { st.told = 1; t = 0; say(names.get('fawn') ? `${safe(names.get('fawn'))} is stuck again!` : 'A baby deer is stuck across the stream!'); } if (t > 2.4) { st.told = 0; begin(); } } }
+      if (t > 2.6) { st.cam = null; st.stopAt = null; $('view').hidden = false; $('hint').style.opacity = 1; helpTime = 8; $('faster').classList.add('pulse'); go('ride'); } }
+    else if (st.phase === 'ride') { if (st.auto && (due || c.soon) && z > 13 && z < 22) { $('hint').style.opacity = 0; $('view').hidden = true; if (next === 'rabbit') { st.stopAt = home.STOP; home.start(); } else { fpos.copy(LOST); fwant = 1.35; st.stopAt = STOP; go('meet'); } } }
+    else if (st.phase === 'meet') { if (!st.cam && z > STOP - 12) st.cam = [[-4.4, 1.25, -1.5], [-8.8, .42, -2.2], 40]; if (z >= STOP - .05) { st.face = -1.45; if (!st.told) { st.told = 1; t = 0; say(names.get('fawn') ? `${safe(names.get('fawn'))} is stuck again!` : 'A baby deer is stuck across the stream!'); } if (t > 2.4) { st.told = 0; begin(); } } }
     else if (st.phase === 'puzzle') { wait += dt; if ($('help').hidden && !lit && (wait > 60 || (wrong > 1 && wait > 0))) { $('help').textContent = `✨ Ask ${names.get('name')}`; $('help').hidden = false; } }
     else if (st.phase === 'hops') { if (hopping(dt)) { $('count').hidden = true; if (right) { $('chips').hidden = true; for (let i = 0; i < 5; i++) burst(V.set(SAFE.x + (i - 2) * .3, SAFE.y + .6, SAFE.z), 1); fwant = .95; say(`${rid.start} became ${rid.goal}. You did it!`); play('happy'); st.cam = [[-6.7, 1.45, -5.2], [-1.6, .95, -.5], 52]; go('thanks'); } else { wrong++; fwant = 1.35; picks = []; go('puzzle'); paint(); say(task()); } } }
     else if (st.phase === 'thanks' && t < 4.6) { if (t > 1.6) fwant = 2.6; } // first a look at the unicorn, then her face

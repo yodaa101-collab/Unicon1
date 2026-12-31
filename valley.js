@@ -3,8 +3,8 @@ import { bend, trail, hills, BEND, time, lit, SUN } from './air.js';
 const { abs, sin, cos, max, hypot, PI, floor } = Math;
 export const edges = [148.75, 388.4, 628], widths = [2.5, 3.2, 4], fall = 750;
 export const waterY = z => .01*z-.035;
-const riverCenter = (x,k,sst) => 30+sst(abs(x),.35,11)*(2*sin(.4*x+k)+2.6*sin(.15*x))+.18*sin(1.7*x);
-const riverHalf = (x,width,sst) => width/2+sst(abs(x),.45,8)*(.85+.45*cos(x*1.3))+.11*sin(2.6*x);
+export const riverCenter = (x,k,sst) => 30+sst(abs(x),.35,11)*(2*sin(.4*x+k)+2.6*sin(.15*x))+.18*sin(1.7*x);
+export const riverHalf = (x,width,sst) => width/2+sst(abs(x),.45,8)*(.85+.45*cos(x*1.3))+.11*sin(2.6*x);
 export const bankDistance = (x,z,i,sst) => abs(z-riverCenter(x,2+i*4,sst))-riverHalf(x,widths[i],sst);
 
 // A panorama painted once. The last metres of terrain fade into the same view.
@@ -237,9 +237,9 @@ export function createValley({ scene, parts, rng, ground, terrain, stream, rockM
       if (gate && m<1) return ground(x,z)*(1-m) + (.01*z+h)*m;
       return .01*z+h;
     }
-    if (width || gate || pool) terrain(g,land,open);
-    else if (meadow) g.add(meadow.clone());
-    else meadow = terrain(g,land,open);
+    if (width || gate || pool) g.floor = terrain(g,land,open);
+    else if (meadow) g.add(g.floor = meadow.clone());
+    else meadow = g.floor = terrain(g,land,open);
     const blades=[], flowers=[], rocks=[], trees=[], crowns=[];
     function tree(x,z,s,yaw) {
       const y=land(x,z)-.12, h=s*(gate ? .77 : .47);
@@ -249,7 +249,7 @@ export function createValley({ scene, parts, rng, ground, terrain, stream, rockM
     }
     if (gate) {
       const z=k ? 55 : 5;
-      tree(3.25,z,1.53,.4); tree(-7.35,k ? 52 : 11.5,1.68,3.4);
+      tree(6.3,z,1.53,.4); tree(-7.35,k ? 52 : 11.5,1.68,3.4);
       g.add(stream.group.clone());
     }
     if (width) {
@@ -258,14 +258,14 @@ export function createValley({ scene, parts, rng, ground, terrain, stream, rockM
         return [x,waterY(z),z];
       }).renderOrder = 2;
       for (let i=0;i<55;i++) {
-        const x=sign()*U(1.65,26), z=riverCenter(x,k,sst)+sign()*(riverHalf(x,width,sst)+U(-.58,.38));
+        const x=sign()*U(7.1,26), z=riverCenter(x,k,sst)+sign()*(riverHalf(x,width,sst)+U(-.58,.38));
         rocks.push([x,waterY(z)+U(-.17,.10),z,U(.12,.48),U(0,6)]);
       }
       shoreStones(g,rocks);
     }
     if (pool) waterfall(g,rocks);
     if (!gate) {
-      const x=sign()*U(6.5,12), z=width ? 41 : pool ? 10 : U(13,45);
+      const x=sign()*U(8.9,12), z=width ? 41 : pool ? 10 : U(13,45);
       tree(pool ? abs(x) : x,z,U(.72,1.03),U(0,6));
     }
     for(let j=0;j<4;j++) { const x=sign()*U(15,29), z=U(3,57); if (!width || abs(z-30)>10) tree(x,z,U(.39,.8),U(0,6)); }
